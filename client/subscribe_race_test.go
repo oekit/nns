@@ -259,7 +259,7 @@ func TestSubscribe_ConcurrentClose_NoRace(t *testing.T) {
 		}()
 	}
 	wg.Add(1)
-	go func() { defer wg.Done(); _ = c.CloseWithContext(context.Background()) }()
+	go func() { defer wg.Done(); _ = c.Close(context.Background()) }()
 	wg.Wait()
 }
 

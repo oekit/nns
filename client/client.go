@@ -331,23 +331,17 @@ func (c *ServiceClient) namingAvailable() bool {
 // 停止所有配置监听、注销实例订阅、清空回调状态，最后关闭默认路径创建的
 // Nacos SDK 客户端（各持 gRPC 长连接 + 后台 goroutine）。
 // 保证 Close 后实例可安全重建（重新 WatchService/OnConfigChange 不残留旧状态）。
-func (c *ServiceClient) Close() {
-	// 兼容入口：用有界的默认 ctx（Close 不得无限期挂住）。
-	_ = c.CloseWithContext(context.Background())
-}
-
-// CloseWithContext 关闭并返回错误（ctx 有界）。
 //
-// 与 Close 的差别只有两点：
-//   - **ctx 有界**：Close 内部原先用 context.Background() 调 SDK 的
-//     Unsubscribe / StopListenConfig ⇒ SDK 不响应时 Close **永久挂住**
-//     （调用方无从得知卡在哪一步）。这里把 ctx 透传给调用方；Close 走
-//     默认 5s 上限（见 closeDefaultTimeout）。
-//   - **错误不吞**：注销订阅 / 停止配置监听的失败原样返回（Close 入口仍
-//     只记日志——它没有返回值可给）。
+// 签名即仓规「Close(ctx) error」单入口（v0.11.0 起）：
+//   - **ctx 有界**：关闭要调 SDK 的 Unsubscribe / StopListenConfig，SDK 不响应时
+//     无界 Close **永久挂住**（调用方无从得知卡在哪一步）——ctx 由调用方给，
+//     无界场景显式传 context.Background()；此前的无参 Close() 走默认 5s 上限
+//     （内部仍套 closeDefaultTimeout 5s 封顶），壳已随同名双入口一并删除。
+//   - **错误不吞**：注销订阅 / 停止配置监听的失败原样返回（历史无参壳用
+//     `_ =` 吞错，v0.11.0 删除）。
 //
-// 幂等：与 Close 共享同一个 sync.Once，重复调用只有第一次真正执行。
-func (c *ServiceClient) CloseWithContext(ctx context.Context) error {
+// 幂等：sync.Once，重复调用只有第一次真正执行、错误一致。
+func (c *ServiceClient) Close(ctx context.Context) error {
 	var errs []error
 	c.closeOnce.Do(func() {
 		c.mu.Lock()
@@ -444,11 +438,12 @@ func (c *ServiceClient) CloseWithContext(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-// closeDefaultTimeout 是 Close（无 ctx 入口）内部使用的默认上限。
+// closeDefaultTimeout 是 Close 内部在调用方 ctx 之上再套的封顶（v0.11.0 起
+// Close 是唯一入口，无参壳已删；本常量语义不变）。
 //
 // 关闭流程要调 SDK 的 Unsubscribe / StopListenConfig，这些调用在 SDK 不响应
-// 时会一直阻塞 ⇒ Close 永久挂住、调用方无从得知卡在哪一步。给一个有限的上限，
-// 宁可「关不干净但返回」也不要「永远挂着」。
+// 时会一直阻塞 ⇒ Close 永久挂住、调用方无从得知卡在哪一步。无论调用方传什么
+// ctx，内部都再套 5s 封顶：宁可「关不干净但返回」也不要「永远挂着」。
 const closeDefaultTimeout = 5 * time.Second
 
 // MockMode 返回是否处于 Mock 模式。供 transport 适配器区分

@@ -23,7 +23,7 @@
 //	if err != nil {
 //	    log.Fatal(err)
 //	}
-//	defer nnsc.Close()
+//	defer nnsc.Close(context.Background())
 //
 // 注册服务：
 //

@@ -47,7 +47,7 @@ func TestRunWithLifecycle_RegisterAndDeregister(t *testing.T) {
 	nnsc := New(
 		WithRegistrar(fr),
 	)
-	defer nnsc.Close()
+	defer nnsc.Close(context.Background())
 
 	fa := newFakeApp()
 	defer fa.cancel()
@@ -97,7 +97,7 @@ func TestRunWithLifecycle_RegisterErrorPropagated(t *testing.T) {
 	nnsc := New(
 		WithRegistrar(failReg),
 	)
-	defer nnsc.Close()
+	defer nnsc.Close(context.Background())
 
 	fa := newFakeApp()
 	defer fa.cancel()
@@ -132,7 +132,7 @@ func TestRunWithLifecycle_OptsReused(t *testing.T) {
 	nnsc := New(
 		WithRegistrar(fr),
 	)
-	defer nnsc.Close()
+	defer nnsc.Close(context.Background())
 
 	fa := newFakeApp()
 	defer fa.cancel()
@@ -220,7 +220,7 @@ func (f *orderedApp) closeAll(ctx context.Context) []string {
 func TestRunWithLifecycle_ServerFirst_DeregisterClosesBeforeServer(t *testing.T) {
 	fr := &fakeRegistrar{}
 	nnsc := New(WithRegistrar(fr))
-	defer nnsc.Close()
+	defer nnsc.Close(context.Background())
 
 	fa := newOrderedApp()
 	defer fa.cancel()
@@ -249,7 +249,7 @@ func TestRunWithLifecycle_ServerFirst_DeregisterClosesBeforeServer(t *testing.T)
 func TestRunWithLifecycle_AntiPattern_ServerClosesFirst(t *testing.T) {
 	fr := &fakeRegistrar{}
 	nnsc := New(WithRegistrar(fr))
-	defer nnsc.Close()
+	defer nnsc.Close(context.Background())
 
 	fa := newOrderedApp()
 	defer fa.cancel()
@@ -294,7 +294,7 @@ func TestRunWithLifecycle_DeregisterUsesShutdownCtx(t *testing.T) {
 	nnsc := New(
 		WithRegistrar(cr),
 	)
-	defer nnsc.Close()
+	defer nnsc.Close(context.Background())
 
 	fa := newFakeApp()
 	defer fa.cancel()

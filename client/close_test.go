@@ -52,7 +52,7 @@ func TestCloseWithContext_BoundedAndSurfacesError(t *testing.T) {
 		t.Fatalf("SubscribeService: %v", err)
 	}
 
-	err := c.CloseWithContext(context.Background())
+	err := c.Close(context.Background())
 	if err == nil {
 		t.Fatal("关闭失败（unsubscribe boom）应被返回，而不是被吞掉")
 	}
@@ -77,7 +77,7 @@ func TestClose_UsesBoundedContext(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		c.Close()
+		c.Close(context.Background())
 	}()
 
 	select {
@@ -101,9 +101,9 @@ func TestClose_Idempotent(t *testing.T) {
 		t.Fatalf("SubscribeService: %v", err)
 	}
 
-	_ = c.CloseWithContext(context.Background())
-	_ = c.CloseWithContext(context.Background())
-	c.Close()
+	_ = c.Close(context.Background())
+	_ = c.Close(context.Background())
+	c.Close(context.Background())
 
 	_, calls := sub.state()
 	if calls != 1 {

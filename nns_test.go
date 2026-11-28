@@ -186,13 +186,13 @@ func TestServiceClient(t *testing.T) {
 
 func TestClose_NoPanic(t *testing.T) {
 	c := New(nacospkg.Bootstrap{ServiceName: "svc"}, WithMockMode(true))
-	c.Close()
+	c.Close(context.Background())
 }
 
 func TestClose_NilSafe(t *testing.T) {
 	c := New(nacospkg.Bootstrap{ServiceName: "svc"}, WithMockMode(true))
-	c.Close()
-	c.Close()
+	c.Close(context.Background())
+	c.Close(context.Background())
 }
 
 // TestStaticInstance_OmittedWeightUsable 回归（#61）：门面入口配置静态实例
