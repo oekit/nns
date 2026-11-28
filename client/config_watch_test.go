@@ -216,7 +216,7 @@ func TestClose_ClearsWatchState(t *testing.T) {
 	c.WatchService(context.Background(), "svc-a")
 	waitListening(t, store, "svc-a", "DEFAULT_GROUP")
 
-	c.Close()
+	c.Close(context.Background())
 
 	c.mu.RLock()
 	watched := len(c.watchedServices)

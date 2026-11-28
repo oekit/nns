@@ -31,7 +31,7 @@ c := nns.New(nacospkg.Bootstrap{ServiceName: "my-service"},
 
 _ = c.Init(ctx, "my-service", []string{"dep-svc"})
 insts, _ := c.GetInstances(ctx, "dep-svc")
-defer c.Close() // 终结化：注销订阅 + 关闭 SDK 连接（幂等）
+defer c.Close(context.Background()) // 终结化：注销订阅 + 关闭 SDK 连接（幂等；ctx 有界，超时由调用方定）
 ```
 
 ## 关键语义

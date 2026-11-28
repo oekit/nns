@@ -151,7 +151,7 @@ func TestUnwatchService_WaitsInflightListenConfig(t *testing.T) {
 	if err := c.UnwatchService(ctx, "dep-a"); err != nil {
 		t.Fatalf("再次退订应幂等 no-op, got %v", err)
 	}
-	c.Close()
+	c.Close(context.Background())
 	if got := store.ListeningCountFor("dep-a", "DEFAULT_GROUP"); got != 0 {
 		t.Fatalf("#170 回归：Close 后 provider 监听 = %d, want 0", got)
 	}

@@ -92,7 +92,7 @@ func TestCloseWithContext_WaitsInflightSubscribe_CompensatesUnsubscribe(t *testi
 
 	// Close 落地：closed 置位、本地状态清空；等待在途注册出结果（挂住）
 	closeErr := make(chan error, 1)
-	go func() { closeErr <- c.CloseWithContext(context.Background()) }()
+	go func() { closeErr <- c.Close(context.Background()) }()
 	time.Sleep(100 * time.Millisecond) // settle：Close 走到等待点
 
 	// 等待期间不得有 Unsubscribe：在途注册还没出结果，先注销就是 #152 的
@@ -157,7 +157,7 @@ func TestSubscribeService_WaiterAfterClose_ReturnsErrClientClosed(t *testing.T) 
 
 	// Close 落地（会等 A 出结果，此处只置位 closed 并清空状态）
 	closeErr := make(chan error, 1)
-	go func() { closeErr <- c.CloseWithContext(context.Background()) }()
+	go func() { closeErr <- c.Close(context.Background()) }()
 	time.Sleep(100 * time.Millisecond)
 
 	// 放行 A：A「注册成功」被补偿注销；B 醒来后必须走 closed 复查返回
@@ -235,6 +235,6 @@ func TestCloseWithContext_ConcurrentCloseSubscribe_NoRace(t *testing.T) {
 		}()
 	}
 	wg.Add(1)
-	go func() { defer wg.Done(); _ = c.CloseWithContext(context.Background()) }()
+	go func() { defer wg.Done(); _ = c.Close(context.Background()) }()
 	wg.Wait()
 }
