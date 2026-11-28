@@ -185,13 +185,8 @@ func TestDeregisterAs_NoRegistrar_NoError(t *testing.T) {
 }
 
 func TestRegisterAs_NoRegistrar_NoOpSuccess(t *testing.T) {
-	// #66 行为变更：no registrar = 幂等 no-op success（原断言期望
-	// ErrRegistrarUnavailable——「没注册器」不是错误）。
-	//
-	// #126：把恒真断言 errors.Is(x, x)（实现是否返回哨兵都绿）换成行为
-	// 断言——无 registrar 的注册/注销入口**恒不返回** ErrRegistrarUnavailable，
-	// 哨兵仅兼容保留（#66 起任何 errors.Is(err, ErrRegistrarUnavailable)
-	// 分支都不会命中）。
+	// #66 行为变更：no registrar = 幂等 no-op success（「没注册器」不是
+	// 错误）——行为断言：无 registrar 的注册/注销入口恒返回 nil。
 	c := &ServiceClient{}
 	for _, tc := range []struct {
 		name string
@@ -203,9 +198,6 @@ func TestRegisterAs_NoRegistrar_NoOpSuccess(t *testing.T) {
 	} {
 		if tc.err != nil {
 			t.Fatalf("%s: no registrar should be no-op success, got %v", tc.name, tc.err)
-		}
-		if errors.Is(tc.err, ErrRegistrarUnavailable) {
-			t.Fatalf("%s: must never return ErrRegistrarUnavailable after #66 (sentinel kept for compat only)", tc.name)
 		}
 	}
 }

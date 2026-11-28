@@ -53,8 +53,6 @@ func (c *ServiceClient) Register(ctx context.Context, port int, opts ...registry
 //
 // 未配置 registrar（mock/未启用注册发现）时是幂等 no-op success（#66），
 // 不返回错误——与 Register 一致，注销对称性不再依赖调用方纪律。
-// ErrRegistrarUnavailable 自 #66 起**不再被任何入口返回**（仅兼容保留符号，
-// 见其声明），任何 errors.Is(err, ErrRegistrarUnavailable) 分支都不会命中。
 // 服务名为空时返回 ErrServiceNameRequired（参数校验先于环境检查——空服务名
 // 是调用方的错，报「registrar 不可用」会把它掩盖掉）。
 func (c *ServiceClient) RegisterAs(ctx context.Context, serviceName string, port int, opts ...registry.RegisterOptionFunc) error {
