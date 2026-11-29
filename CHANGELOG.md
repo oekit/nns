@@ -4,6 +4,8 @@
 
 关联问题单：nns#289。
 
+同 train 首发：nacos/v0.1.0（嵌套模块首次发版，依赖 nns v0.12.0、registry/nacos v0.2.0、registry/nacosimpl v0.3.0、logx v0.13.0，详见 nacos/CHANGELOG.md）。本版连带 core 地板 v0.19.0→v0.20.0（矩阵地板波对齐）。
+
 ## [v0.11.0] — 2026-11-29
 
 - refactor(nns)!: Close 双入口归一为 Close(ctx) error（#279）——删吞 error 的无参 Close() 壳（`_ =` 同时踩 Close 签名与禁止忽略两条硬规则）；CloseWithContext(ctx)→Close(ctx) 改规范名，sync.Once 幂等与内部 5s 封顶行为不变。迁移：defer nnsc.Close() → defer nnsc.Close(context.Background())；CloseWithContext 调用方仅改名。另含 chore: 删除零返回点哨兵 ErrRegistrarUnavailable（#277）。
