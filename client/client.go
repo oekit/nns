@@ -10,6 +10,7 @@ import (
 	"github.com/oekit/concurrency/singleflight"
 	"github.com/oekit/logx"
 	"github.com/oekit/nns/metadata"
+	"github.com/oekit/pkg/contextx"
 	pkgerrors "github.com/oekit/pkg/errors"
 	"github.com/oekit/registry"
 )
@@ -382,9 +383,7 @@ func (c *ServiceClient) Close(ctx context.Context) error {
 		c.instanceCallbacks = make(map[string][]*instanceCallback)
 		c.callbackMu.Unlock()
 
-		if ctx == nil {
-			ctx = context.Background()
-		}
+		ctx = contextx.OrBackground(ctx)
 		closeCtx, cancel := context.WithTimeout(ctx, closeDefaultTimeout)
 		defer cancel()
 
