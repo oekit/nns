@@ -1,3 +1,8 @@
+## [Unreleased]
+
+- feat(registry): 新增根模块子包 **nns/registry**（`github.com/oekit/nns/registry`，预计随 v0.13.0 首发）——nns 服务（反）注册胶水的框架无关单源，收口 hertz 仓（hertz/nns/registry.go）与 kitex 仓（kitex/nns/kitex/registry.go）治理审计认定的近重复胶水：`RegisterCore`（defaultWeight/defaultServiceName/单次预算配置面）+ `WithDefaultWeight`/`WithDefaultServiceName`/`WithRegisterTimeout`/`WithDeregisterTimeout` 四选项 + 服务名三级兜底链 + mock/降级门控 + 预算化 (反)注册（`BuildInstance`/`RegisterInstance`/`DeregisterInstance` 及 caller-managed ctx 变体 `*Context`）。框架特化面（Hertz/Kitex Info 转换、Registry 接口满足、ctx 扩展点）留在各框架仓薄壳，两仓 refactor PR（refactor/nns-registry-sink）随本包首发同 train。**裁决：根模块子包而非嵌套模块**——下沉面 import 闭包全部是根 go.mod 既有 require（client 同模块 + registry v0.9.0 + pkg），零新增模块，根仓 0 indirect 纪律不破；nacos 嵌套先例的动因（nacos-sdk-go 重依赖隔离）在本面不存在。行为面：错误/panic 前缀统一为 "nns registry: ..."（原 "nns-hertz registry: "/"nns-kitex registry: "；调用方不应解析错误文案）；mock 门控、三级兜底链、缺省预算 3s、缺省权重 10 逐字保持。
+
+关联问题单：治理审计「nns registry 下沉」（hertz/kitex 两仓 8 个同名函数收敛）。
 ## [nacos/v0.1.0] — 2026-11-30
 
 - feat(nacos): 嵌套模块 github.com/oekit/nns/nacos 首发（nns#289 治理审计 §1.2）——承接自根包迁出的 `nnsnacos.New`（Nacos 焊死的门面构造，签名与行为逐字迁移），依赖 nns v0.12.0、registry/nacos v0.2.0、registry/nacosimpl v0.3.0、logx v0.13.0；nacos-sdk-go v2 + alibaba 全树隔离在本嵌套模块，nns 根保持零第三方。详见 nacos/CHANGELOG.md。
