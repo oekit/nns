@@ -1,3 +1,9 @@
+## [v0.11.0] — 2026-11-29
+
+- refactor(nns)!: Close 双入口归一为 Close(ctx) error（#279）——删吞 error 的无参 Close() 壳（`_ =` 同时踩 Close 签名与禁止忽略两条硬规则）；CloseWithContext(ctx)→Close(ctx) 改规范名，sync.Once 幂等与内部 5s 封顶行为不变。迁移：defer nnsc.Close() → defer nnsc.Close(context.Background())；CloseWithContext 调用方仅改名。另含 chore: 删除零返回点哨兵 ErrRegistrarUnavailable（#277）。
+
+关联问题单：nns#279。
+
 ## [v0.10.2] — 2026-11-23
 
 - build: 依赖地板对齐（矩阵地板波次）——新地板：github.com/oekit/pkg v0.60.0 。零行为变化；已发布产物的 go.mod 地板此前滞后于矩阵登记版本，本版把新地板焊进已发布产物。
