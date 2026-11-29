@@ -1,14 +1,20 @@
-// Package nns 提供 Nacos Naming Service 高级封装，是 ekit 服务治理的官方推荐入口。
+// Package nns 提供 NNS 服务治理门面（provider 无关），是 ekit 服务治理的官方推荐入口。
 //
 // 基于 registry 接口构建，提供 mock、静态实例、缓存、singleflight、多级降级等治理能力。
 // 新服务应通过 NNSClient 接入，而非直接使用 registry/* 薄适配。
 //
+// Nacos 默认装配构造住在嵌套模块 github.com/oekit/nns/nacos（nnsnacos.New，
+// 2026-11-30 治理审计 §1.2 自本包迁出——nacos-sdk-go v2 及其 alibaba 传递树
+// 不再拖累只要发现/配置客户端的消费方）；本包经 NewWithProvider 承接装配，
+// 根包 go.mod 保持零 nacos-sdk。
+//
 // # 核心特性
 //
-//   - 构造注入：每次 New 返回独立实例，推荐通过构造注入传递，不依赖全局状态
+//   - 构造注入：每次 nnsnacos.New（或 NewWithProvider）返回独立实例，
+//     推荐通过构造注入传递，不依赖全局状态
 //   - 服务初始化：自动加载本地和依赖服务配置
 //   - HTTP/gRPC Endpoint：自动生成服务端点
-//   - 服务注册/注销：与 Nacos Naming 集成；RegisterAs 支持同一连接注册多个服务名
+//   - 服务注册/注销：与注册中心集成；RegisterAs 支持同一连接注册多个服务名
 //   - 实例订阅：实时监听服务实例变更
 //   - 多级降级：静态实例 > 缓存 > 注册中心（降级序可配置，支持注册中心优先 + 静态兜底）
 //   - 框架适配：通过 ServiceClient() 暴露给 nns/kitex、nns/hertz 适配器
@@ -18,7 +24,7 @@
 // 创建 NNSClient（推荐通过构造注入传递）：
 //
 //	ctx := context.Background()
-//	nnsc := nns.New(cfg)
+//	nnsc := nnsnacos.New(cfg) // nnsnacos "github.com/oekit/nns/nacos"
 //	err := nnsc.Init(ctx, "my-service", []string{"user-service", "order-service"})
 //	if err != nil {
 //	    log.Fatal(err)

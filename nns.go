@@ -6,22 +6,18 @@ import (
 	"sync"
 	"time"
 
-	"github.com/oekit/logx"
 	"github.com/oekit/nns/client"
 	"github.com/oekit/nns/metadata"
 	pkgerrors "github.com/oekit/pkg/errors"
 	"github.com/oekit/registry"
-	"github.com/oekit/registry/nacos"
-	nacosimpl "github.com/oekit/registry/nacosimpl"
 )
-
-var nnsLog = logx.Delegating("nns")
 
 // NNSClient NNS 服务客户端，封装了服务发现、负载均衡和端点管理功能。
 //
-// 门面是 provider 选择点：nns.New(cfg) 负责把 Nacos 配置构造为
-// registry/nacos 实现并注入 provider 无关的 ServiceClient（2026-09-19
-// 重构：默认构造从 nns/client 上提至此，治理核心不再绑定 provider）。
+// 门面本体是 provider 无关的：Nacos 等 provider 的默认装配在各自的嵌套
+// 模块（Nacos：github.com/oekit/nns/nacos 的 New，2026-11-30 治理审计 §1.2
+// 自本包迁出——nacos-sdk-go v2 及其 alibaba 传递树不再拖累只要发现/配置
+// 客户端的消费方）；根包经 NewWithProvider 承接装配结果。
 type NNSClient struct {
 	client *client.ServiceClient
 
@@ -125,16 +121,33 @@ func WithLocalServiceConfig(serviceName string, basic *metadata.ServiceBasic) NN
 	}
 }
 
-// New 创建 NNS 客户端。
-// cfg 是 Nacos 连接配置，opts 可选配置 mock 模式、静态实例、缓存过期等。
-// 返回的 NNSClient 需调用 Init 初始化后使用。
+// ProviderFunc 是 provider 装配回调（nns/nacos 等具体 provider 装配模块实现，
+// 2026-11-30 治理审计 §1.2：原 nns.New 的 Nacos 默认装配迁入嵌套模块
+// nns/nacos 后，根包经本回调承接「具体 provider 把配置物化为注入项」）。
 //
-// Provider 默认构造（非 mock 时）：创建 naming/config SDK 客户端并注入
-// registry/nacos 的 Discoverer/Subscriber/Registrar/ConfigStore；构造失败
-// 只 Warn 降级且**两侧独立不连坐**（naming 失败降级缓存/静态实例、config
-// 照常创建，#210），不阻断启动——与既有降级语义一致。
-// 默认路径创建的 SDK 客户端归本实例所有，Close 时释放。
-func New(cfg nacos.Bootstrap, opts ...NNSOption) *NNSClient {
+// 入参 clientOpts 是 NNSOption 翻译后的 provider 无关基础选项（缓存、mock、
+// 静态实例、降级序、本地配置），mockMode 是用户经 WithMockMode 声明的开关；
+// 返回值是追加 provider 注入项后的完整选项与 provider 创建的 SDK 资源
+// closer（Close 时统一释放）。实现契约：
+//   - mockMode=true 时不得创建 SDK 连接（gRPC 长连接/后台 goroutine），
+//     返回 nil closer 即「无 SDK 资源」；group 等**非连接性**选项照常追加
+//     （与旧 nns.New 的 mock 路径同口径）；
+//   - provider 构造失败自降级（Warn 日志、缺注入项继续），不 panic 不阻断
+//     构造——nns/nacos 的 appendNacosDefaults 即该契约的参考实现（#210
+//     naming/config 两侧独立不连坐）。
+type ProviderFunc func(clientOpts []client.ClientOption, mockMode bool) (providerOpts []client.ClientOption, sdkClosers []func())
+
+// NewWithProvider 用显式 provider 装配构造 NNS 客户端。
+// opts 可选配置 mock 模式、静态实例、缓存过期等（provider 无关）；
+// provider 为 nil 时构造**无 provider 注入**的门面（Register/GetConfig 按
+// client 的 no-op success / ErrConfigStoreUnavailable 语义降级，配合
+// WithMockMode(true) 即本地零依赖形态）。
+//
+// Nacos 默认装配的等价入口是嵌套模块 github.com/oekit/nns/nacos 的 New
+// （原 nns.New，签名与行为逐字迁移）。
+// 返回的 NNSClient 需调用 Init 初始化后使用；默认路径创建的 SDK 资源归本
+// 实例所有，Close 时释放。
+func NewWithProvider(opts []NNSOption, provider ProviderFunc) *NNSClient {
 	o := &clientOptions{
 		cacheExpiry: 30 * time.Second,
 	}
@@ -146,7 +159,6 @@ func New(cfg nacos.Bootstrap, opts ...NNSOption) *NNSClient {
 	clientOpts = append(clientOpts,
 		client.WithCacheExpiry(o.cacheExpiry),
 		client.WithMockMode(o.mockMode),
-		client.WithConfigGroup(cfg.Group),
 		client.WithFallbackOrder(o.fallbackOrder),
 	)
 
@@ -163,8 +175,8 @@ func New(cfg nacos.Bootstrap, opts ...NNSOption) *NNSClient {
 	}
 
 	var closers []func()
-	if !o.mockMode {
-		clientOpts, closers = appendNacosDefaults(clientOpts, cfg)
+	if provider != nil {
+		clientOpts, closers = provider(clientOpts, o.mockMode)
 	}
 
 	c := client.New(clientOpts...)
@@ -180,60 +192,6 @@ func New(cfg nacos.Bootstrap, opts ...NNSOption) *NNSClient {
 		}
 	}
 	return nnsc
-}
-
-// appendNacosDefaults 把 Nacos 配置物化为 provider 注入项。
-// 构造函数理论上仅在 SDK client 为 nil 时失败（此处已排除），但失败模式
-// 可能随版本变化，故记录日志而非静默吞掉——避免未来回归导致组件静默降级。
-//
-// naming 与 config 是两次**彼此独立**的 SDK 构造（#210）：任一侧失败只降级
-// 该侧（naming 失败 ⇒ discoverer/subscriber/registrar 三件套缺席，config
-// 照常创建；config 失败 ⇒ 退回本地配置），不连坐另一侧——两个正交能力各有
-// 独立 closer，早退绑成同生共死会让配置面在 naming 抖动时整面静默失效。
-func appendNacosDefaults(clientOpts []client.ClientOption, cfg nacos.Bootstrap) ([]client.ClientOption, []func()) {
-	// #209：空分组回填 DEFAULT_GROUP 再灌入 provider——nacosimpl 的三个
-	// With*Group 对空串是**覆盖**（把构造器内置默认 DEFAULT_GROUP 抹成 ""），
-	// 与 client.WithConfigGroup 的空回填同口径（registry#51 契约）。
-	group := cfg.GroupOrDefault()
-
-	var closers []func()
-
-	namingClient, err := nacos.NewNamingClient(cfg)
-	if err != nil {
-		nnsLog.Warn("create naming client failed, will use cache/static instances", logx.ErrKey, err)
-	} else {
-		closers = append(closers, namingClient.CloseClient)
-
-		if d, e := nacosimpl.NewDiscoverer(namingClient, nacosimpl.WithDiscovererGroup(group)); e != nil {
-			nnsLog.Warn("create discoverer failed, degrading to cache/static", logx.ErrKey, e)
-		} else {
-			clientOpts = append(clientOpts, client.WithDiscoverer(d))
-		}
-		if s, e := nacosimpl.NewSubscriber(namingClient, nacosimpl.WithSubscriberGroup(group)); e != nil {
-			nnsLog.Warn("create subscriber failed, degrading", logx.ErrKey, e)
-		} else {
-			clientOpts = append(clientOpts, client.WithSubscriber(s))
-		}
-		if r, e := nacosimpl.NewRegistrar(namingClient, nacosimpl.WithRegistrarGroup(group)); e != nil {
-			nnsLog.Warn("create registrar failed, degrading", logx.ErrKey, e)
-		} else {
-			clientOpts = append(clientOpts, client.WithRegistrar(r))
-		}
-	}
-
-	configClient, err := nacos.NewConfigClient(cfg)
-	if err != nil {
-		nnsLog.Warn("create config client failed, will use local config", logx.ErrKey, err)
-		return clientOpts, closers
-	}
-	if cs, e := nacosimpl.NewConfigStore(configClient); e != nil {
-		nnsLog.Warn("create config store failed, degrading to local config", logx.ErrKey, e)
-	} else {
-		clientOpts = append(clientOpts, client.WithConfigStore(cs))
-	}
-	closers = append(closers, configClient.CloseClient)
-
-	return clientOpts, closers
 }
 
 // Init 初始化本地服务并加载依赖服务配置，同时监听本地服务及所有依赖服务的配置变更（支持热更新）。

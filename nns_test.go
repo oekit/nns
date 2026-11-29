@@ -9,28 +9,25 @@ import (
 	"github.com/oekit/nns/client"
 	"github.com/oekit/nns/metadata"
 	"github.com/oekit/registry"
-	nacospkg "github.com/oekit/registry/nacos"
 	"github.com/oekit/registry/registrymocks"
 )
 
-// TestNew_ReturnsIndependentInstances 是 NNS 状态治理的核心验收测试：
-// 验证两次 New 返回相互独立的实例，配置互不影响。
-// 这直接对应 ARCHITECTURE_ROADMAP 阶段一的验收标准。
-func TestNew_ReturnsIndependentInstances(t *testing.T) {
-	a := New(
-		nacospkg.Bootstrap{},
+// TestNewWithProvider_ReturnsIndependentInstances 是 NNS 状态治理的核心验收测试：
+// 验证两次 NewWithProvider（nil provider，mock 形态）返回相互独立的实例，
+// 配置互不影响。这直接对应 ARCHITECTURE_ROADMAP 阶段一的验收标准。
+func TestNewWithProvider_ReturnsIndependentInstances(t *testing.T) {
+	a := NewWithProvider([]NNSOption{
 		WithMockMode(true),
 		WithStaticInstance("target", []registry.Instance{
 			{IP: "10.0.0.1", Port: 8080},
 		}),
-	)
-	b := New(
-		nacospkg.Bootstrap{},
+	}, nil)
+	b := NewWithProvider([]NNSOption{
 		WithMockMode(true),
 		WithStaticInstance("target", []registry.Instance{
 			{IP: "10.0.0.2", Port: 9090},
 		}),
-	)
+	}, nil)
 
 	if a == b {
 		t.Fatal("expected different NNSClient pointer instances")
@@ -53,11 +50,11 @@ func TestNew_ReturnsIndependentInstances(t *testing.T) {
 	}
 }
 
-// TestNew_StaticInstanceMutationIsolated 验证通过 AddStaticInstance 修改实例 A
-// 不会影响实例 B 的状态。
-func TestNew_StaticInstanceMutationIsolated(t *testing.T) {
-	a := New(nacospkg.Bootstrap{ServiceName: "svc-a"}, WithMockMode(true))
-	b := New(nacospkg.Bootstrap{ServiceName: "svc-b"}, WithMockMode(true))
+// TestNewWithProvider_StaticInstanceMutationIsolated 验证通过 AddStaticInstance
+// 修改实例 A 不会影响实例 B 的状态。
+func TestNewWithProvider_StaticInstanceMutationIsolated(t *testing.T) {
+	a := NewWithProvider([]NNSOption{WithMockMode(true)}, nil)
+	b := NewWithProvider([]NNSOption{WithMockMode(true)}, nil)
 
 	a.AddStaticInstance("shared-svc", registry.Instance{IP: "10.0.0.1", Port: 8080})
 
@@ -76,8 +73,7 @@ func TestNew_StaticInstanceMutationIsolated(t *testing.T) {
 }
 
 func TestInit_MockMode_NoError(t *testing.T) {
-	c := New(
-		nacospkg.Bootstrap{},
+	c := NewWithProvider([]NNSOption{
 		WithMockMode(true),
 		WithLocalServiceConfig("my-service", &metadata.ServiceBasic{
 			ConnectionConfig: metadata.ConnectionConfig{
@@ -85,7 +81,7 @@ func TestInit_MockMode_NoError(t *testing.T) {
 				ReadTimeout: 9000,
 			},
 		}),
-	)
+	}, nil)
 
 	err := c.Init(context.Background(), "my-service", nil)
 	if err != nil {
@@ -94,12 +90,11 @@ func TestInit_MockMode_NoError(t *testing.T) {
 }
 
 func TestInit_WithDepServices_MockMode(t *testing.T) {
-	c := New(
-		nacospkg.Bootstrap{},
+	c := NewWithProvider([]NNSOption{
 		WithMockMode(true),
 		WithLocalServiceConfig("my-service", &metadata.ServiceBasic{}),
 		WithLocalServiceConfig("dep-1", &metadata.ServiceBasic{}),
-	)
+	}, nil)
 
 	err := c.Init(context.Background(), "my-service", []string{"dep-1"})
 	if err != nil {
@@ -137,7 +132,7 @@ func TestInit_WatchFailureAggregates(t *testing.T) {
 }
 
 func TestSetStaticInstances(t *testing.T) {
-	c := New(nacospkg.Bootstrap{ServiceName: "svc"}, WithMockMode(true))
+	c := NewWithProvider([]NNSOption{WithMockMode(true)}, nil)
 
 	c.SetStaticInstances("override-svc", []registry.Instance{
 		{IP: "10.0.0.6", Port: 6060},
@@ -154,13 +149,12 @@ func TestSetStaticInstances(t *testing.T) {
 }
 
 func TestGetAllInstances_MockMode(t *testing.T) {
-	c := New(
-		nacospkg.Bootstrap{},
+	c := NewWithProvider([]NNSOption{
 		WithMockMode(true),
 		WithStaticInstance("svc-all", []registry.Instance{
 			{IP: "10.0.0.1", Port: 8080},
 		}),
-	)
+	}, nil)
 
 	inst, err := c.GetAllInstances(context.Background(), "svc-all")
 	if err != nil {
@@ -172,7 +166,7 @@ func TestGetAllInstances_MockMode(t *testing.T) {
 }
 
 func TestServiceClient(t *testing.T) {
-	c := New(nacospkg.Bootstrap{ServiceName: "svc"}, WithMockMode(true))
+	c := NewWithProvider([]NNSOption{WithMockMode(true)}, nil)
 
 	sc := c.ServiceClient()
 	if sc == nil {
@@ -185,12 +179,12 @@ func TestServiceClient(t *testing.T) {
 }
 
 func TestClose_NoPanic(t *testing.T) {
-	c := New(nacospkg.Bootstrap{ServiceName: "svc"}, WithMockMode(true))
+	c := NewWithProvider([]NNSOption{WithMockMode(true)}, nil)
 	c.Close(context.Background())
 }
 
 func TestClose_NilSafe(t *testing.T) {
-	c := New(nacospkg.Bootstrap{ServiceName: "svc"}, WithMockMode(true))
+	c := NewWithProvider([]NNSOption{WithMockMode(true)}, nil)
 	c.Close(context.Background())
 	c.Close(context.Background())
 }
@@ -200,13 +194,12 @@ func TestClose_NilSafe(t *testing.T) {
 // registry.Apply / registry.InfoFrom 的 defaultWeight 同口径），下游加权
 // 均衡（kitex weighted_balancer 对 weight<=0 整只跳过）可见可用。
 func TestStaticInstance_OmittedWeightUsable(t *testing.T) {
-	c := New(
-		nacospkg.Bootstrap{},
+	c := NewWithProvider([]NNSOption{
 		WithMockMode(true),
 		WithStaticInstance("svc", []registry.Instance{
 			{IP: "10.0.0.1", Port: 8080}, // 漏配 Weight 字段
 		}),
-	)
+	}, nil)
 
 	inst, err := c.GetInstances(context.Background(), "svc")
 	if err != nil {

@@ -1,4 +1,4 @@
-package nns
+package nacos
 
 import (
 	"context"
@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/oekit/logx"
+	nns "github.com/oekit/nns"
 	nacospkg "github.com/oekit/registry/nacos"
 )
 
@@ -82,5 +83,16 @@ func TestAppendNacosDefaults_ConfigAttemptedAfterNamingFailure(t *testing.T) {
 	if !logs.contains("create config client failed") {
 		t.Fatalf("#210 回归：naming 失败后 config 段被整段跳过（配置面静默失效）, captured: %v",
 			logs.snapshot())
+	}
+}
+
+// TestNew_MockMode_NoSDKCloser 钉 ProviderFunc 契约（治理审计 §1.2 迁入时补）：
+// mock 模式下 New 不创建 SDK 连接（无 closer）——经 NewWithProvider 的返回面
+// 无法直接观测 sdkClose，这里以「构造不触 SDK、Close 正常返回」钉住外部可
+// 观测行为面（naming/config 客户端均未创建）。
+func TestNew_MockMode_NoSDKCloser(t *testing.T) {
+	c := New(nacospkg.Bootstrap{}, nns.WithMockMode(true))
+	if err := c.Close(context.Background()); err != nil {
+		t.Fatalf("mock mode Close must not error, got: %v", err)
 	}
 }

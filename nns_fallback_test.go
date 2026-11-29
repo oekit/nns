@@ -7,19 +7,17 @@ import (
 
 	"github.com/oekit/nns/client"
 	"github.com/oekit/registry"
-	nacospkg "github.com/oekit/registry/nacos"
 )
 
 // TestWithStaticFallback_MockMode 验证门面层的兜底语义选项：
 // Mock 模式下静态实例是唯一数据源，兜底语义下同样生效。
 func TestWithStaticFallback_MockMode(t *testing.T) {
-	c := New(
-		nacospkg.Bootstrap{},
+	c := NewWithProvider([]NNSOption{
 		WithMockMode(true),
 		WithStaticFallback("dep-svc", []registry.Instance{
 			{IP: "10.0.0.1", Port: 8080},
 		}),
-	)
+	}, nil)
 
 	inst, err := c.GetInstances(context.Background(), "dep-svc")
 	if err != nil {
@@ -33,13 +31,12 @@ func TestWithStaticFallback_MockMode(t *testing.T) {
 // TestWithFallbackOrder_StaticFirstDefault 验证缺省仍是静态优先（短路），
 // 不改变既有调用方的行为。
 func TestWithFallbackOrder_StaticFirstDefault(t *testing.T) {
-	c := New(
-		nacospkg.Bootstrap{},
+	c := NewWithProvider([]NNSOption{
 		WithMockMode(true),
 		WithStaticInstance("dep-svc", []registry.Instance{
 			{IP: "10.0.0.1", Port: 8080},
 		}),
-	)
+	}, nil)
 
 	inst, err := c.GetInstances(context.Background(), "dep-svc")
 	if err != nil {
@@ -52,14 +49,13 @@ func TestWithFallbackOrder_StaticFirstDefault(t *testing.T) {
 
 // TestWithFallbackOrder_RegistryFirst 验证全局注册中心优先序可配置。
 func TestWithFallbackOrder_RegistryFirst(t *testing.T) {
-	c := New(
-		nacospkg.Bootstrap{},
+	c := NewWithProvider([]NNSOption{
 		WithMockMode(true),
 		WithFallbackOrder(client.FallbackRegistryFirst),
 		WithStaticInstance("dep-svc", []registry.Instance{
 			{IP: "10.0.0.1", Port: 8080},
 		}),
-	)
+	}, nil)
 
 	inst, err := c.GetInstances(context.Background(), "dep-svc")
 	if err != nil {
@@ -72,12 +68,11 @@ func TestWithFallbackOrder_RegistryFirst(t *testing.T) {
 
 // TestStaticFallback_LastCallWins 验证同一服务上重复配置以最后一次调用为准。
 func TestStaticFallback_LastCallWins(t *testing.T) {
-	c := New(
-		nacospkg.Bootstrap{},
+	c := NewWithProvider([]NNSOption{
 		WithMockMode(true),
 		WithStaticFallback("dep-svc", []registry.Instance{{IP: "10.0.0.1", Port: 8080}}),
 		WithStaticInstance("dep-svc", []registry.Instance{{IP: "10.0.0.2", Port: 9090}}),
-	)
+	}, nil)
 
 	inst, err := c.GetInstances(context.Background(), "dep-svc")
 	if err != nil {
@@ -91,7 +86,7 @@ func TestStaticFallback_LastCallWins(t *testing.T) {
 // TestRegisterAs_NoRegistrar_NoOpSuccess 验证门面在无 registrar（mock 模式）时
 // no-op success（#66 行为变更：「本来就没注册」不是错误，mock 开箱即用）。
 func TestRegisterAs_NoRegistrar_NoOpSuccess(t *testing.T) {
-	c := New(nacospkg.Bootstrap{ServiceName: "svc"}, WithMockMode(true))
+	c := NewWithProvider([]NNSOption{WithMockMode(true)}, nil)
 
 	if err := c.RegisterAs(context.Background(), "http-svc", 8080); err != nil {
 		t.Fatalf("mock 模式 Register 应 no-op success, got %v", err)
@@ -104,7 +99,7 @@ func TestRegisterAs_NoRegistrar_NoOpSuccess(t *testing.T) {
 
 // TestRegisterAs_EmptyName_Error 验证空服务名报错。
 func TestRegisterAs_EmptyName_Error(t *testing.T) {
-	c := New(nacospkg.Bootstrap{ServiceName: "svc"}, WithMockMode(true))
+	c := NewWithProvider([]NNSOption{WithMockMode(true)}, nil)
 
 	err := c.RegisterAs(context.Background(), "", 8080)
 	if !errors.Is(err, client.ErrServiceNameRequired) {
@@ -114,7 +109,7 @@ func TestRegisterAs_EmptyName_Error(t *testing.T) {
 
 // TestDeregisterAs_NoRegistrar_NoError 验证无 registrar 时注销不报错。
 func TestDeregisterAs_NoRegistrar_NoError(t *testing.T) {
-	c := New(nacospkg.Bootstrap{ServiceName: "svc"}, WithMockMode(true))
+	c := NewWithProvider([]NNSOption{WithMockMode(true)}, nil)
 
 	if err := c.DeregisterAs(context.Background(), "http-svc", 8080); err != nil {
 		t.Fatalf("expected nil error, got: %v", err)
@@ -123,7 +118,7 @@ func TestDeregisterAs_NoRegistrar_NoError(t *testing.T) {
 
 // TestRegistrarDiscoverer_Accessor 验证门面的逃生口返回 nil（Mock 模式未注入 provider）。
 func TestRegistrarDiscoverer_Accessor(t *testing.T) {
-	c := New(nacospkg.Bootstrap{ServiceName: "svc"}, WithMockMode(true))
+	c := NewWithProvider([]NNSOption{WithMockMode(true)}, nil)
 
 	if c.Registrar() != nil {
 		t.Error("Registrar() should be nil in mock mode without provider")

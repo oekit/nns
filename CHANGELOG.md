@@ -1,3 +1,9 @@
+## [v0.12.0] — 2026-11-30
+
+- **BREAKING**（治理审计 §1.2，0.x minor 允许 breaking）：`nns.New(cfg, opts...)`（Nacos 焊死的门面构造）迁入嵌套模块 **nns/nacos**（`github.com/oekit/nns/nacos`，`nnsnacos.New`）——签名与行为逐字迁移（mock 门控、group 灌入、#210 naming/config 独立降级），先例 bootstrap/nacos、registry/nacos。**import 面实测**：NNSClient 本体与 NNSOption 全集零 nacos 类型引用，留根包不动，只迁构造缝。下游迁移一行：`nns.New(cfg, opts...)` → `nnsnacos.New(cfg, opts...)`（返回类型同为 `*nns.NNSClient`）；已知消费方 bootstrap/nacos（newNNSClient 缝，随 nns v0.12.0 同 train）与 nns-endpoint（facade_integration_test.go 测试面）。根包新增 `nns.NewWithProvider(opts, provider)`：provider 装配承接缝（nns/nacos.New 即其唯一内置实现；nil provider = 无注入门面，mock/静态实例形态不受影响）；根 go.mod 摘除 nacos-sdk-go v2 + alibaba 全树，indirect 56 → 0，根仓回归零第三方依赖。Close(ctx) error + sync.Once 单入口语义不变。
+
+关联问题单：nns#289。
+
 ## [v0.11.0] — 2026-11-29
 
 - refactor(nns)!: Close 双入口归一为 Close(ctx) error（#279）——删吞 error 的无参 Close() 壳（`_ =` 同时踩 Close 签名与禁止忽略两条硬规则）；CloseWithContext(ctx)→Close(ctx) 改规范名，sync.Once 幂等与内部 5s 封顶行为不变。迁移：defer nnsc.Close() → defer nnsc.Close(context.Background())；CloseWithContext 调用方仅改名。另含 chore: 删除零返回点哨兵 ErrRegistrarUnavailable（#277）。
