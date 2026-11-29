@@ -152,8 +152,8 @@ func TestBuildInstance_ServiceNameChain(t *testing.T) {
 		nnsclient.WithConfigStore(registrymocks.NewConfigStore()),
 	)
 	defer func() { _ = c.Close(context.Background()) }()
-	if _, err := c.LocalServiceInit(context.Background(), "init-svc"); err != nil {
-		t.Fatalf("LocalServiceInit: %v", err)
+	if _, initErr := c.LocalServiceInit(context.Background(), "init-svc"); initErr != nil {
+		t.Fatalf("LocalServiceInit: %v", initErr)
 	}
 	core2 := NewRegisterCore(c)
 	inst, err = core2.BuildInstance("", testAddr(), 0, nil)
