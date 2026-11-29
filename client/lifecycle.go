@@ -20,7 +20,7 @@ import (
 //
 //	b, _ := bootstrap.New(bootstrap.WithServiceName("svc")) // + nacos/obs WithXxx 按需注入
 //	b.Run(func(app *bootstrap.App) error {
-//	    nnsc := nns.New(nacosBootstrap, opts...)  // 门面负责 provider 默认构造
+//	    nnsc := nnsnacos.New(nacosBootstrap, opts...)  // github.com/oekit/nns/nacos：门面 provider 默认构造（v0.12.0 起自 nns 根包迁入）
 //	    h := server.New(server.WithHostPorts(":8080"))
 //	    hertz.RunServer(app, "hertz", h,
 //	        hertz.WithOnReady(func(ctx context.Context) { app.Ready() }))
