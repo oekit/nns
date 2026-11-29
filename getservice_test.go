@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/oekit/nns/client"
-	nacospkg "github.com/oekit/registry/nacos"
 	"github.com/oekit/registry/registrymocks"
 )
 
@@ -35,7 +34,7 @@ func TestGetService_NoProviderErrors(t *testing.T) {
 
 // TestGetService_MockMode_ReturnsDefaults mock 模式下仍是软语义：默认值 + nil。
 func TestGetService_MockMode_ReturnsDefaults(t *testing.T) {
-	nnsc := New(nacospkg.Bootstrap{}, WithMockMode(true))
+	nnsc := NewWithProvider([]NNSOption{WithMockMode(true)}, nil)
 
 	basic, err := nnsc.GetService(context.Background(), "svc-any")
 	if err != nil {

@@ -9,23 +9,28 @@
 
 ```bash
 go get github.com/oekit/nns@v0.11.0
+# Nacos 默认装配构造（嵌套模块，v0.12.0 起自根包迁入）：
+go get github.com/oekit/nns/nacos@v0.1.0
 ```
 
 ## 这个仓库做什么
 
 `nns` 是 **NNS 服务治理门面**：provider 无关的服务发现、配置订阅、实例缓存、多级降级。
-`nns.New` 一行创建，mock 模式让本地开发零 Nacos 依赖。
+Nacos 装配构造一行创建（嵌套模块 `nns/nacos` 的 `nnsnacos.New`，v0.12.0 起自根包迁入——
+治理审计 §1.2：nacos-sdk-go v2 及其 alibaba 传递树隔离在嵌套模块，只要发现/配置客户端
+的消费方 go.mod 不再被连带拖入），mock 模式让本地开发零 Nacos 依赖。
 
 ## 快速使用
 
 ```go
 import (
     nns "github.com/oekit/nns"
+    nnsnacos "github.com/oekit/nns/nacos"
     nacospkg "github.com/oekit/registry/nacos"
 )
 
 // 生产：默认对接 Nacos；本地：WithMockMode(true) 零外部依赖
-c := nns.New(nacospkg.Bootstrap{ServiceName: "my-service"},
+c := nnsnacos.New(nacospkg.Bootstrap{ServiceName: "my-service"},
     nns.WithMockMode(true),
     nns.WithStaticInstance("dep-svc", []registry.Instance{{IP: "10.0.0.1", Port: 9000}}))
 
@@ -33,6 +38,9 @@ _ = c.Init(ctx, "my-service", []string{"dep-svc"})
 insts, _ := c.GetInstances(ctx, "dep-svc")
 defer c.Close(context.Background()) // 终结化：注销订阅 + 关闭 SDK 连接（幂等；ctx 有界，超时由调用方定）
 ```
+
+非 Nacos 场景（自建 provider 或纯 mock/静态实例形态）用根包的
+`nns.NewWithProvider(opts, provider)` 直接构造门面，无需引入嵌套模块。
 
 ## 关键语义
 
@@ -47,7 +55,7 @@ defer c.Close(context.Background()) // 终结化：注销订阅 + 关闭 SDK 连
 不必为每个名字各开一个门面实例（那会翻倍 Nacos gRPC 长连接与后台 goroutine）：
 
 ```go
-nnsc := nns.New(cfg)
+nnsc := nnsnacos.New(cfg)
 // HTTP 端口注册在短名下
 _ = nnsc.RegisterAs(ctx, "shop-http", 8080)
 // RPC 端口注册在完整 RPC 服务名下
@@ -69,11 +77,11 @@ _ = nnsc.DeregisterAs(ctx, "com.example.shop.order", 9090)
 
 ```go
 // 单服务：静态地址只是最后一层兜底
-c := nns.New(cfg,
+c := nnsnacos.New(cfg,
     nns.WithStaticFallback("shop-dep", []registry.Instance{{IP: "10.0.0.1", Port: 9000}}),
 )
 // 全局：所有服务的静态实例都降级为兜底
-c := nns.New(cfg,
+c := nnsnacos.New(cfg,
     nns.WithFallbackOrder(client.FallbackRegistryFirst),
 )
 ```
@@ -86,6 +94,8 @@ c := nns.New(cfg,
 
 - 端点级熔断/换实例重试的 HTTP 工厂在 [nns-endpoint](https://github.com/oekit/nns-endpoint)
 - Kitex/Hertz 适配器分属 [kitex](https://github.com/oekit/kitex) 与 [hertz](https://github.com/oekit/hertz)
+- Nacos 装配构造是嵌套模块 [nns/nacos](https://github.com/oekit/nns)（`github.com/oekit/nns/nacos`）：
+  nacos-sdk-go v2 重依赖隔离在此（先例 bootstrap/nacos、registry/nacos），根仓保持零 nacos-sdk
 
 
 ## 矩阵总览（23 活跃模块，自动生成）

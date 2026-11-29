@@ -1,10 +1,15 @@
 # AGENTS.md — oekit/nns
 
-> NNS 服务治理客户端——provider 无关发现/配置/实例缓存
+> NNS 服务治理客户端——provider 无关发现/配置/实例缓存；Nacos 装配构造已拆嵌套模块（治理审计 §1.2：nacos-sdk-go v2 及 alibaba 传递树隔离在 nacos/，根仓 go.mod 零第三方依赖）
 > 当前版本：`v0.11.0` · module：`github.com/oekit/nns` · org：[oekit = Open Easy Kit](https://oekit.github.io)
 
 ## 本仓包含
-`./`、`client/`、`metadata/`
+- **根模块** `./`（NNSClient 门面 + `client/` + `metadata/`）：零第三方依赖（根 go.mod 0 indirect）
+- **嵌套模块** `nacos/` → `github.com/oekit/nns/nacos`：Nacos 装配构造 `New`（原 `nns.New`，v0.12.0 迁出；nacos-sdk-go v2 重依赖隔离在此，先例 bootstrap/nacos、registry/nacos）
+
+嵌套模块独立发版、独立 go.mod。**父仓不得重新引入 nacos-sdk**——那会让只要
+provider 无关发现/配置客户端的消费方被连带拖进 60+ 第三方模块（aliyun 全树）。
+新增 provider 默认装配时照此办理：**装配放嵌套模块，门面留父仓（NewWithProvider 承接）**。
 
 ## 硬规则速览（全矩阵适用）
 
