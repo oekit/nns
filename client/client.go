@@ -316,7 +316,7 @@ func New(opts ...ClientOption) *ServiceClient {
 
 	if c.registrar == nil && c.discoverer == nil && c.subscriber == nil && c.configStore == nil {
 		nnsLog.Warn("no provider injected and not mock; running degraded (cache/static instances only). " +
-			"Use nns.New(cfg) for the nacos-backed default, or inject providers via With* options")
+			"Use nnsnacos.New(cfg) (github.com/oekit/nns/nacos) for the nacos-backed default, or inject providers via With* options")
 	}
 
 	return c
