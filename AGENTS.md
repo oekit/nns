@@ -1,6 +1,6 @@
 # AGENTS.md — oekit/nns
 
-> NNS 服务治理客户端——provider 无关发现/配置/实例缓存；Nacos 装配构造已拆嵌套模块（治理审计 §1.2：nacos-sdk-go v2 及 alibaba 传递树隔离在 nacos/，根仓 go.mod 零第三方依赖）
+> NNS 服务治理客户端——provider 无关发现/配置/实例缓存
 > 当前版本：`v0.13.0` · module：`github.com/oekit/nns` · org：[oekit = Open Easy Kit](https://oekit.github.io)
 
 ## 本仓包含
