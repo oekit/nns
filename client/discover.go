@@ -2,8 +2,6 @@ package client
 
 import (
 	"context"
-	"maps"
-	"slices"
 	"time"
 
 	"github.com/oekit/logx"
@@ -169,7 +167,7 @@ func (c *ServiceClient) resolveInstances(
 		}
 		// 全量视图：出口一次拷贝与 provider 内存解耦，singleflight 等待方
 		// 共享同一只读快照
-		return copyInstances(rawInstances), nil
+		return registry.CloneInstances(rawInstances), nil
 	})
 	if err != nil {
 		// 注册中心路径失败，降级使用缓存——即使已过期（stale）也比直接报错好，
@@ -221,7 +219,7 @@ func (c *ServiceClient) getStaleInstancesFromCache(serviceName string) []registr
 //
 // 返回**已发布只读快照**的引用（#149）：缓存条目由 updateCache 在发布时
 // 一次深拷贝物化、此后整体替换、无人原地改写，读路径零拷贝——此前每读必
-// copyInstances（每请求分配新切片 + 每实例一个 Metadata map），是
+// registry.CloneInstances（每请求分配新切片 + 每实例一个 Metadata map），是
 // nns-endpoint 每请求调 GetInstances 场景下的稳态分配源。
 func (c *ServiceClient) cacheLookup(serviceName string, ignoreExpiry bool) []registry.Instance {
 	c.cacheMu.RLock()
@@ -254,7 +252,7 @@ func (c *ServiceClient) cacheLookup(serviceName string, ignoreExpiry bool) []reg
 // 不回填会让「漏配一个字段」静默变成「无可用实例」。实例入口不提供
 // 「零权重 = drain」语义，需要摘流请直接移除实例。
 //
-// 只能在**本包拥有的私有副本**上调用（copyInstances 产物或内部静态表）
+// 只能在**本包拥有的私有副本**上调用（registry.CloneInstances 产物或内部静态表）
 // ——入参若是 provider/调用方拥有的可变内存，原地改写违反快照契约（#149）。
 func normalizeInstanceWeights(instances []registry.Instance) {
 	for i := range instances {
@@ -268,23 +266,18 @@ func normalizeInstanceWeights(instances []registry.Instance) {
 // 修改污染内部静态表），并对 Weight<=0 的实例回填 registry.DefaultInstanceWeight
 // （normalizeInstanceWeights；#243 起动态发布入口 updateCache 同源同口径）。
 func normalizeStaticInstances(instances []registry.Instance) []registry.Instance {
-	result := copyInstances(instances)
+	result := registry.CloneInstances(instances)
 	normalizeInstanceWeights(result)
 	return result
 }
 
-// copyInstances 深拷贝实例列表（含 Metadata map）。
+// 实例深拷贝收编 SPI 所在仓单源 registry.CloneInstances（registry v0.11.0，
+// 2026-12-01 通信族审计条目 4）——与 instancewatcher 的同形副本一并退役。
+// 语义不变（含 Metadata map、nil 保持 nil）。
 //
 // 仅在**发布边界**使用（#149）：缓存写入（与 provider 内存解耦）、静态表
 // 写入（与调用方入参解耦）、DiscoverAll 出口。读路径直接引用已发布快照，
 // 不再每读拷贝。
-func copyInstances(instances []registry.Instance) []registry.Instance {
-	result := slices.Clone(instances)
-	for i := range result {
-		result[i].Metadata = maps.Clone(result[i].Metadata)
-	}
-	return result
-}
 
 // updateCache 发布新的实例缓存快照并返回它。
 //
@@ -302,7 +295,7 @@ func copyInstances(instances []registry.Instance) []registry.Instance {
 // 归一在拷贝之后、发布之前进行——provider/调用方拥有的入参缓冲不被改写，
 // 已发布快照此后恒定（#149）。
 func (c *ServiceClient) updateCache(serviceName string, instances []registry.Instance) []registry.Instance {
-	snap := copyInstances(instances)
+	snap := registry.CloneInstances(instances)
 	normalizeInstanceWeights(snap) // #243：发布点权重归一，与静态入口同口径
 
 	c.cacheMu.Lock()

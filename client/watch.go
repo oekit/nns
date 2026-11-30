@@ -265,7 +265,7 @@ func (c *ServiceClient) newDispatch(serviceName string) func([]registry.Instance
 
 		// 派发快照：回调拿到的是拷贝（与 provider 内存解耦），避免 provider
 		// 缓冲复用或单个回调修改影响其他回调
-		dispatch := copyInstances(instances)
+		dispatch := registry.CloneInstances(instances)
 
 		c.callbackMu.RLock()
 		// #165：扇出列表是 copy-on-write（追加/回滚都发布全新切片，见
