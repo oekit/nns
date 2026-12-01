@@ -1,3 +1,7 @@
+## [v0.14.0] — 2026-12-02
+
+- refactor(registry)!: RegisterCore 下探接口形态——构造入参放宽为 ereg.Registrar 接口 + 可选钩子，收编 hertz/kitex 直连 Registry 孪生（**BREAKING**，0.x minor 允许 breaking；治理审计 Lane-3 中#4，nns#296 续篇，nns#320）——#296 首发时构造签名硬绑 *nnsclient.ServiceClient，ereg.Registrar 直连形态（hertz/registry 与 kitex/registry/kitex 两仓 ~140 行逐字孪生：同构 struct 字段/四个 With* 选项/toInstance 兜底链/预算化 (反)注册与错误包装）被排除在单源外；本版 NewRegisterCore(reg, opts...) 直连形态（nil registrar 构造期 panic 兜底）+ NewServiceClientCore(c, opts...) ServiceClient 适配缝（Registrar()/MockMode()/GetLocalService() → 三钩子，原 NewRegisterCore(client) 语义逐字迁移），与发现侧 sdbridge.ResolverCore 接口形态对称；新增 WithRegistrarSource/WithMockGate/WithLocalServiceName/WithErrorPrefix 钩子选项与 DefaultServiceName() 访问器。错误前缀参数化（#296 先例承接）：缺省 "nns registry: "（ServiceClient 形态零变化），直连薄壳注入 "hertz registry: "/"kitex registry: "（构造前置 → 预算选项 panic 文案确定性），直连消费方选项构造/类型名/错误形态零 breaking（var _ 编译期断言 + panic 文案运行期钉住）。mock 裁决：直连形态无 mock、不补齐——registrar 构造期固定非 nil、门控分支不可达，给纯适配器补 mock = 新增「静默吞注册」开关；mock 门控随 WithMockGate 钩子保留在 ServiceClient 形态。迁移一行：NewRegisterCore(client, ...) → NewServiceClientCore(client, ...)（org 内消费方实测仅 hertz/nns、kitex/nns 两处构造缝，已随 hertz#452/kitex#397 同 train 迁移；两薄壳 PR 待本版发版后 CI 转绿，主线收口）。
+
 ## [v0.13.1] — 2026-12-01
 
 - refactor(client): 实例深拷贝收编 registry.CloneInstances 单源（2026-12-01 通信族审计条目 4，nns#307）；registry 地板随 align 追平
