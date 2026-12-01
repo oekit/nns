@@ -44,7 +44,7 @@ var nacosLog = logx.Delegating("nns")
 // 照常创建，#210），不阻断启动——与既有降级语义一致。
 // 默认路径创建的 SDK 客户端归本实例所有，Close 时释放。
 func New(cfg nacospkg.Bootstrap, opts ...nns.NNSOption) *nns.NNSClient {
-	return nns.NewWithProvider(opts, func(clientOpts []client.ClientOption, mockMode bool) ([]client.ClientOption, []func()) {
+	return nns.NewWithProvider(opts, func(clientOpts []client.ClientOption, mockMode bool) ([]client.ClientOption, []func() error) {
 		// 分组沿旧 nns.New：mock 与否都灌——client.WithConfigGroup 对空串
 		// 自回填 DEFAULT_GROUP（registry#51 单源），mock 下 configStore 缺席、
 		// group 不参与取值，行为不变。
@@ -65,19 +65,21 @@ func New(cfg nacospkg.Bootstrap, opts ...nns.NNSOption) *nns.NNSClient {
 // 该侧（naming 失败 ⇒ discoverer/subscriber/registrar 三件套缺席，config
 // 照常创建；config 失败 ⇒ 退回本地配置），不连坐另一侧——两个正交能力各有
 // 独立 closer，早退绑成同生共死会让配置面在 naming 抖动时整面静默失效。
-func appendNacosDefaults(clientOpts []client.ClientOption, cfg nacospkg.Bootstrap) ([]client.ClientOption, []func()) {
+func appendNacosDefaults(clientOpts []client.ClientOption, cfg nacospkg.Bootstrap) ([]client.ClientOption, []func() error) {
 	// #209：空分组回填 DEFAULT_GROUP 再灌入 provider——nacosimpl 的三个
 	// With*Group 对空串是**覆盖**（把构造器内置默认 DEFAULT_GROUP 抹成 ""），
 	// 与 client.WithConfigGroup 的空回填同口径（registry#51 契约）。
 	group := cfg.GroupOrDefault()
 
-	var closers []func()
+	var closers []func() error
 
 	namingClient, err := nacospkg.NewNamingClient(cfg)
 	if err != nil {
 		nacosLog.Warn("create naming client failed, will use cache/static instances", logx.ErrKey, err)
 	} else {
-		closers = append(closers, namingClient.CloseClient)
+		// SDK 的 CloseClient() 无错误返回（nacos-sdk-go v2 契约）——以闭包
+		// 补 nil 适配 ProviderFunc 的 []func() error 错误通道（错误不吞）。
+		closers = append(closers, func() error { namingClient.CloseClient(); return nil })
 
 		if d, e := nacosimpl.NewDiscoverer(namingClient, nacosimpl.WithDiscovererGroup(group)); e != nil {
 			nacosLog.Warn("create discoverer failed, degrading to cache/static", logx.ErrKey, e)
@@ -106,7 +108,9 @@ func appendNacosDefaults(clientOpts []client.ClientOption, cfg nacospkg.Bootstra
 	} else {
 		clientOpts = append(clientOpts, client.WithConfigStore(cs))
 	}
-	closers = append(closers, configClient.CloseClient)
+	// SDK 的 CloseClient() 无错误返回（nacos-sdk-go v2 契约）——以闭包补
+	// nil 适配 ProviderFunc 的 []func() error 错误通道（错误不吞）。
+	closers = append(closers, func() error { configClient.CloseClient(); return nil })
 
 	return clientOpts, closers
 }
