@@ -76,7 +76,7 @@ func newCapturingCore(t *testing.T, opts ...RegisterOption) (*RegisterCore, *ctx
 	fr := &ctxRecordingRegistrar{}
 	c := nnsclient.New(nnsclient.WithRegistrar(fr))
 	t.Cleanup(func() { _ = c.Close(context.Background()) })
-	return NewRegisterCore(c, opts...), fr
+	return NewServiceClientCore(c, opts...), fr
 }
 
 func mustPanic(t *testing.T, name string, fn func()) {
@@ -89,8 +89,17 @@ func mustPanic(t *testing.T, name string, fn func()) {
 	fn()
 }
 
-func TestNewRegisterCore_NilClientPanics(t *testing.T) {
+// TestNewRegisterCore_NilRegistrarPanics 直连形态 nil registrar 构造期
+// fail-fast（两仓 NewRegistry 的 nil 口径上移；薄壳先行 EnsureNotNil 预检，
+// 本层兜底防绕过）。
+func TestNewRegisterCore_NilRegistrarPanics(t *testing.T) {
 	mustPanic(t, "NewRegisterCore(nil)", func() { NewRegisterCore(nil) })
+}
+
+// TestNewServiceClientCore_NilClientPanics ServiceClient 形态 nil client
+// 构造期 fail-fast（原 NewRegisterCore(nil client) 口径迁移至适配缝）。
+func TestNewServiceClientCore_NilClientPanics(t *testing.T) {
+	mustPanic(t, "NewServiceClientCore(nil)", func() { NewServiceClientCore(nil) })
 }
 
 func TestNewRegisterCore_Defaults(t *testing.T) {
@@ -155,7 +164,7 @@ func TestBuildInstance_ServiceNameChain(t *testing.T) {
 	if _, initErr := c.LocalServiceInit(context.Background(), "init-svc"); initErr != nil {
 		t.Fatalf("LocalServiceInit: %v", initErr)
 	}
-	core2 := NewRegisterCore(c)
+	core2 := NewServiceClientCore(c)
 	inst, err = core2.BuildInstance("", testAddr(), 0, nil)
 	if err != nil {
 		t.Fatalf("BuildInstance with init-name fallback: %v", err)
@@ -165,7 +174,7 @@ func TestBuildInstance_ServiceNameChain(t *testing.T) {
 	}
 
 	// 显式 option 优先于 Init 名
-	core3 := NewRegisterCore(c, WithDefaultServiceName("opt-svc"))
+	core3 := NewServiceClientCore(c, WithDefaultServiceName("opt-svc"))
 	inst, err = core3.BuildInstance("", testAddr(), 0, nil)
 	if err != nil {
 		t.Fatalf("BuildInstance option-over-init: %v", err)
@@ -208,7 +217,7 @@ func TestRegisterInstance_CustomBudgetEnforced(t *testing.T) {
 	blk := &blockingRegistrar{delay: 5 * time.Second}
 	c := nnsclient.New(nnsclient.WithRegistrar(blk))
 	defer func() { _ = c.Close(context.Background()) }()
-	core := NewRegisterCore(c, WithRegisterTimeout(50*time.Millisecond), WithDeregisterTimeout(50*time.Millisecond))
+	core := NewServiceClientCore(c, WithRegisterTimeout(50*time.Millisecond), WithDeregisterTimeout(50*time.Millisecond))
 
 	inst, err := core.BuildInstance("budget-svc", testAddr(), 0, nil)
 	if err != nil {
@@ -273,7 +282,7 @@ func TestDegradedRegistrar_Fails(t *testing.T) {
 		t.Fatal("expected non-mock degraded client")
 	}
 	defer func() { _ = c.Close(context.Background()) }()
-	core := NewRegisterCore(c)
+	core := NewServiceClientCore(c)
 	inst, err := core.BuildInstance("echo-svc", testAddr(), 0, nil)
 	if err != nil {
 		t.Fatalf("BuildInstance: %v", err)
@@ -290,7 +299,7 @@ func TestMockMode_SilentSkip(t *testing.T) {
 	// mock 模式（registrar 未装配）：静默跳过，不报错
 	c := nnsclient.New(nnsclient.WithMockMode(true))
 	defer func() { _ = c.Close(context.Background()) }()
-	core := NewRegisterCore(c)
+	core := NewServiceClientCore(c)
 	inst, err := core.BuildInstance("mock-svc", testAddr(), 0, nil)
 	if err != nil {
 		t.Fatalf("BuildInstance: %v", err)
@@ -319,7 +328,7 @@ func TestRegistrarError_Propagates(t *testing.T) {
 		nnsclient.WithConfigStore(registrymocks.NewConfigStore()),
 	)
 	defer func() { _ = c.Close(context.Background()) }()
-	core := NewRegisterCore(c)
+	core := NewServiceClientCore(c)
 	inst, err := core.BuildInstance("svc", testAddr(), 0, nil)
 	if err != nil {
 		t.Fatalf("BuildInstance: %v", err)
@@ -331,7 +340,7 @@ func TestRegistrarError_Propagates(t *testing.T) {
 	fr2 := &registrymocks.Registrar{DeregErr: errors.New("deregister failed")}
 	c2 := nnsclient.New(nnsclient.WithRegistrar(fr2))
 	defer func() { _ = c2.Close(context.Background()) }()
-	core2 := NewRegisterCore(c2)
+	core2 := NewServiceClientCore(c2)
 	if err := core2.DeregisterInstance(context.Background(), inst); err == nil {
 		t.Error("expected error from underlying registrar")
 	}
@@ -343,7 +352,7 @@ func TestDeregisterKeepsTagsAndWeight(t *testing.T) {
 	fr := &registrymocks.Registrar{}
 	c := nnsclient.New(nnsclient.WithRegistrar(fr))
 	defer func() { _ = c.Close(context.Background()) }()
-	core := NewRegisterCore(c, WithDefaultWeight(99))
+	core := NewServiceClientCore(c, WithDefaultWeight(99))
 
 	inst, err := core.BuildInstance("test-svc", testAddr(), 0, map[string]string{"region": "cn-east", "version": "v1"})
 	if err != nil {
