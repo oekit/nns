@@ -1,6 +1,6 @@
-// Package registry 提供 nns 服务（反）注册胶水的框架无关单源：
+// Package registry 提供服务（反）注册胶水的框架无关、来源无关单源：
 // RegisterCore 承载 defaultWeight / defaultServiceName / 单次预算配置与
-// 「服务名三级兜底 → 实例构造 → mock/降级门控 → 预算化 (反)注册」的公共骨架。
+// 「服务名兜底链 → 实例构造 → mock/降级门控 → 预算化 (反)注册」的公共骨架。
 //
 // # 治理背景（nns registry 下沉）
 //
@@ -13,10 +13,18 @@
 // 框架无关面；框架特化部分（Info 转换、接口满足、ctx 变体扩展点）留在各
 // 框架仓薄壳，经本包承接。
 //
+// v0.14.0 下探一层（治理审计 Lane-3 中#4，nns#296 的续篇）：#296 首发时
+// 构造签名硬绑 *nnsclient.ServiceClient，把 ereg.Registrar 直连形态
+// （hertz/registry 与 kitex/registry/kitex 两仓 ~140 行逐字孪生）排除在
+// 单源外。本版构造入参放宽为 [ereg.Registrar] 接口 + 可选钩子
+// （[NewRegisterCore] 直连形态 / [NewServiceClientCore] 适配缝），四个直连
+// 薄壳自此共享同一选项类型（RegisterOption）与执行骨架。
+//
 // 与发现侧先例对齐：resolver 的公共骨架此前已收口到
-// [github.com/oekit/registry/sdbridge].ResolverCore；本包是注册侧的对应物。
-// 位于 nns 仓而非 registry 仓的原因：下沉面引用 *nnsclient.ServiceClient
-// （GetLocalService/Registrar/MockMode），registry 仓依赖 nns 会构成反向依赖。
+// [github.com/oekit/registry/sdbridge].ResolverCore；本包是注册侧的对应物
+// （接口形态对称）。位于 nns 仓而非 registry 仓的原因：ServiceClient 适配缝
+// （[NewServiceClientCore]，GetLocalService/Registrar/MockMode → 钩子）仍在
+// 本包，registry 仓依赖 nns 会构成反向依赖。
 //
 // # 为什么是根模块子包而不是嵌套模块
 //
@@ -28,25 +36,34 @@
 // 根仓「零第三方依赖（0 indirect）」纪律不破，嵌套模块只有独立发版成本而
 // 无隔离收益，故不设嵌套模块。
 //
-// # 行为面说明（对齐两仓历史口径的刻意统一）
+// # 行为面说明（对齐各薄壳历史口径的刻意统一）
 //
-//   - 错误前缀统一为 "nns registry: ..."（原两仓分别用
-//     "nns-hertz registry: " / "nns-kitex registry: "；调用方不应解析错误
-//     文案，语义不变）
-//   - 预算选项 d <= 0 的构造期 panic 文案统一为 "nns registry: ..." 前缀
-//     （fail-fast 语义不变）
-//   - mock 门控、三级服务名兜底链、预算缺省值（DefaultRegisterBudget 3s）、
-//     权重缺省值（DefaultInstanceWeight 10）逐字保持两仓现行为
+//   - 错误前缀经 [WithErrorPrefix] 参数化（nns#296 先例）：缺省
+//     "nns registry: ..."（ServiceClient 形态，#296 口径零变化）；直连薄壳
+//     注入 "hertz registry: "/"kitex registry: "，各自历史错误/panic 文案
+//     逐字保留（调用方不应解析错误文案，语义不变）
+//   - 预算选项 d <= 0 的构造期 panic 文案随 errPrefix 前缀化（fail-fast
+//     语义不变）
+//   - mock 门控（ServiceClient 形态）、服务名兜底链、预算缺省值
+//     （DefaultRegisterBudget 3s）、权重缺省值（DefaultInstanceWeight 10）
+//     逐字保持各薄壳现行为；直连形态无 mock（裁决见
+//     [RegisterCore] 文档——registrar 构造期固定非 nil，门控分支不可达，
+//     不给纯适配器新增「静默吞注册」开关）
 //
 // # 用法（框架薄壳视角）
 //
+// 直连形态（hertz/registry、kitex/registry/kitex）：
+//
 //	type Registry struct{ core *nnsregistry.RegisterCore }
 //
-//	func (r *Registry) Register(info *hregistry.Info) error {
-//	    inst, err := r.core.BuildInstance(info.ServiceName, info.Addr, info.Weight, info.Tags)
-//	    if err != nil {
-//	        return err
-//	    }
-//	    return r.core.RegisterInstance(context.Background(), inst)
+//	func NewRegistry(reg ereg.Registrar, opts ...RegistryOption) *Registry {
+//	    sdbridge.EnsureNotNil(reg, "hertz: NewRegistry", "registrar")
+//	    core := nnsregistry.NewRegisterCore(reg,
+//	        append([]nnsregistry.RegisterOption{nnsregistry.WithErrorPrefix("hertz registry: ")}, opts...)...)
+//	    return &Registry{core: core}
 //	}
+//
+// ServiceClient 形态（hertz/nns、kitex/nns）：
+//
+//	core := nnsregistry.NewServiceClientCore(c, opts...)
 package registry
