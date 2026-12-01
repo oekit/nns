@@ -1,5 +1,6 @@
 ## [v0.13.1] — 2026-12-01
 
+- refactor(client): 实例深拷贝收编 registry.CloneInstances 单源（2026-12-01 通信族审计条目 4，nns#307）；registry 地板随 align 追平
 - build: 矩阵依赖地板对齐（registry v0.11.1、nacosimpl v0.3.1、concurrency v0.43.0）+ 全模块 go.sum re-tidy（CI tidy -diff 门禁含嵌套）（tag 快照 CHANGELOG 回填：本版段在打 tag 时漏写，按 matrix-tools #151 先例补记——tag 快照不可动，本段落 main 供审计核验）。
 
 ## [v0.13.0] — 2026-11-30
