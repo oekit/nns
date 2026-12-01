@@ -21,10 +21,16 @@ import (
 type NNSClient struct {
 	client *client.ServiceClient
 
-	// sdkClose 释放门面默认路径创建的 Nacos SDK 客户端
-	// （naming/config client 各持 gRPC 长连接 + 后台 goroutine）。
-	sdkClose  func()
-	closeOnce sync.Once
+	// sdkClosers 释放 provider 装配路径创建的 SDK 资源（naming/config client
+	// 各持 gRPC 长连接 + 后台 goroutine）：带错误通道，承接 Close 的「错误
+	// 不吞」承诺——SDK 侧 CloseClient() 本身无错误返回（nacos-sdk-go v2 即
+	// 如此），provider 适配层以闭包补 nil 或自有错误。
+	sdkClosers []func() error
+	closeOnce  sync.Once
+	// closeErr（家族范本 middleware BufferedSink#209 形态）：首次 Close 的
+	// 错误终态——错误不只活在首调用栈上，后续（含并发）调用回读同一终态。
+	// 写入只在 closeOnce.Do 内，sync.Once 保证写入与后续回读 happens-before。
+	closeErr error
 }
 
 // NNSOption NNSClient 的配置选项函数类型。
@@ -128,14 +134,16 @@ func WithLocalServiceConfig(serviceName string, basic *metadata.ServiceBasic) NN
 // 入参 clientOpts 是 NNSOption 翻译后的 provider 无关基础选项（缓存、mock、
 // 静态实例、降级序、本地配置），mockMode 是用户经 WithMockMode 声明的开关；
 // 返回值是追加 provider 注入项后的完整选项与 provider 创建的 SDK 资源
-// closer（Close 时统一释放）。实现契约：
+// closer（Close 时统一释放）。closer 带错误通道（[]func() error）：Close
+// 统一释放时逐个调用并 Join 上抛（错误不吞）；SDK 侧 closer 无错误返回
+// 时（如 nacos-sdk-go 的 CloseClient()）以闭包补 nil。实现契约：
 //   - mockMode=true 时不得创建 SDK 连接（gRPC 长连接/后台 goroutine），
 //     返回 nil closer 即「无 SDK 资源」；group 等**非连接性**选项照常追加
 //     （与旧 nns.New 的 mock 路径同口径）；
 //   - provider 构造失败自降级（Warn 日志、缺注入项继续），不 panic 不阻断
 //     构造——nns/nacos 的 appendNacosDefaults 即该契约的参考实现（#210
 //     naming/config 两侧独立不连坐）。
-type ProviderFunc func(clientOpts []client.ClientOption, mockMode bool) (providerOpts []client.ClientOption, sdkClosers []func())
+type ProviderFunc func(clientOpts []client.ClientOption, mockMode bool) (providerOpts []client.ClientOption, sdkClosers []func() error)
 
 // NewWithProvider 用显式 provider 装配构造 NNS 客户端。
 // opts 可选配置 mock 模式、静态实例、缓存过期等（provider 无关）；
@@ -174,24 +182,17 @@ func NewWithProvider(opts []NNSOption, provider ProviderFunc) *NNSClient {
 		clientOpts = append(clientOpts, client.WithLocalServiceConfig(svc, basic))
 	}
 
-	var closers []func()
+	var closers []func() error
 	if provider != nil {
 		clientOpts, closers = provider(clientOpts, o.mockMode)
 	}
 
 	c := client.New(clientOpts...)
 
-	nnsc := &NNSClient{
-		client: c,
+	return &NNSClient{
+		client:     c,
+		sdkClosers: closers,
 	}
-	if len(closers) > 0 {
-		nnsc.sdkClose = func() {
-			for _, closeFn := range closers {
-				closeFn()
-			}
-		}
-	}
-	return nnsc
 }
 
 // Init 初始化本地服务并加载依赖服务配置，同时监听本地服务及所有依赖服务的配置变更（支持热更新）。
@@ -350,7 +351,7 @@ func (n *NNSClient) SetStaticFallback(serviceName string, instances []registry.I
 }
 
 // Close 关闭 NNSClient 持有的所有资源（ServiceClient 的配置/实例订阅、
-// 回调状态、门面默认路径创建的 Nacos SDK 客户端）。
+// 回调状态、provider 装配路径创建的 SDK 资源）。
 // Close 是终结操作：默认路径下 SDK gRPC 连接已关闭，复用需重新 New。
 // 端点工厂自 Round-4 起移至 ekit-nns-endpoint，其生命周期由构造方管理。
 //
@@ -359,20 +360,27 @@ func (n *NNSClient) SetStaticFallback(serviceName string, instances []registry.I
 //     无界 Close 会**永久挂住**（调用方无从得知卡在哪一步）——ctx 由调用方给，
 //     无界场景显式传 context.Background() 并自行承担超时。
 //   - **错误不吞**：底层关闭失败原样返回（历史上的无参 Close() 壳用
-//     `_ =` 吞错，v0.11.0 删除）。
+//     `_ =` 吞错，v0.11.0 删除）——provider closer 带错误通道，逐个 Join 上抛。
 //
-// 幂等：sync.Once，重复调用只有第一次真正执行、错误一致。
+// 幂等：sync.Once，重复调用只有第一次真正执行；错误终态回放（家族范本
+// middleware BufferedSink#209）：首调的错误记入 closeErr，后续（含并发）
+// 调用回读同一终态——重复调用错误一致（成功后二次 Close 返回 nil）。
 func (n *NNSClient) Close(ctx context.Context) error {
-	var errs []error
 	n.closeOnce.Do(func() {
+		var errs []error
 		if err := n.client.Close(ctx); err != nil {
 			errs = append(errs, err)
 		}
-		if n.sdkClose != nil {
-			n.sdkClose()
+		for _, closeFn := range n.sdkClosers {
+			if err := closeFn(); err != nil {
+				errs = append(errs, err)
+			}
 		}
+		n.closeErr = errors.Join(errs...)
 	})
-	return errors.Join(errs...)
+	// 终态回放（BufferedSink#209 形态）：Do 返回即首调闭包已完结
+	// （sync.Once 保证写入可见），每个调用方拿同一份终态。
+	return n.closeErr
 }
 
 // ServiceClient 返回底层 *client.ServiceClient，供 nns/kitex、nns/hertz 等适配器使用。

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/oekit/nns/client"
@@ -187,6 +188,85 @@ func TestClose_NilSafe(t *testing.T) {
 	c := NewWithProvider([]NNSOption{WithMockMode(true)}, nil)
 	c.Close(context.Background())
 	c.Close(context.Background())
+}
+
+// failingUnsubscriber 是 Unsubscribe 恒失败的 Subscriber mock：给门面层
+// Close 终态回放测试喂一个确定性错误（registrymocks.Subscriber 恒成功，
+// 无法触发错误路径）。
+type failingUnsubscriber struct {
+	mu    sync.Mutex
+	calls int
+}
+
+func (s *failingUnsubscriber) Subscribe(_ context.Context, _ string, _ func([]registry.Instance)) error {
+	return nil
+}
+
+func (s *failingUnsubscriber) Unsubscribe(_ context.Context, _ string) error {
+	s.mu.Lock()
+	s.calls++
+	s.mu.Unlock()
+	return errors.New("unsubscribe boom")
+}
+
+func (s *failingUnsubscriber) callCount() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.calls
+}
+
+// TestNNSClientClose_ReplaySameError 回归（第七轮审计 Lane3 P3，家族范本
+// middleware BufferedSink#209）：门面 Close 的错误终态回放——重复调用错误
+// 一致。缺陷成因：errs 声明在 closeOnce 闭包外、errors.Join 在闭包外返回，
+// 二次 Close 恒返 nil，与 godoc「重复调用错误一致」承诺失配。同时钉住
+// sdkClosers 升格 []func() error 后的错误通道：provider closer 的失败
+// 逐个 Join 上抛（错误不吞承诺）。
+func TestNNSClientClose_ReplaySameError(t *testing.T) {
+	sub := &failingUnsubscriber{}
+	closerBoom := errors.New("sdk closer boom")
+	c := NewWithProvider(nil, func(clientOpts []client.ClientOption, mockMode bool) ([]client.ClientOption, []func() error) {
+		return append(clientOpts, client.WithSubscriber(sub)), []func() error{
+			func() error { return closerBoom },
+		}
+	})
+
+	if err := c.ServiceClient().SubscribeService(context.Background(), "svc", func([]registry.Instance) {}); err != nil {
+		t.Fatalf("SubscribeService: %v", err)
+	}
+
+	first := c.Close(context.Background())
+	if first == nil {
+		t.Fatal("首次 Close 应返回聚合错误（unsubscribe boom + sdk closer boom）")
+	}
+	if !strings.Contains(first.Error(), "unsubscribe boom") || !strings.Contains(first.Error(), "sdk closer boom") {
+		t.Fatalf("Close 错误应同时含 client 注销与 provider closer 两路失败（错误不吞），得：%v", first)
+	}
+	if sub.callCount() != 1 {
+		t.Fatalf("Close 重复调用应只执行一次，Unsubscribe 实得 %d 次", sub.callCount())
+	}
+
+	second := c.Close(context.Background())
+	if second == nil {
+		t.Fatal("二次 Close 应回放首调终态（聚合错误），实得 nil")
+	}
+	if second.Error() != first.Error() {
+		t.Fatalf("二次 Close 应回放同一终态：first=%v second=%v", first, second)
+	}
+	if sub.callCount() != 1 {
+		t.Fatalf("二次 Close 不得重复执行清理，Unsubscribe 实得 %d 次", sub.callCount())
+	}
+}
+
+// TestNNSClientClose_ReplayNilAfterSuccess 成功关停后的二次 Close 返回 nil：
+// 终态回放的 nil 是同一份终态，不是「跳过执行的假成功」歧义。
+func TestNNSClientClose_ReplayNilAfterSuccess(t *testing.T) {
+	c := NewWithProvider([]NNSOption{WithMockMode(true)}, nil)
+	if err := c.Close(context.Background()); err != nil {
+		t.Fatalf("首次 Close: %v", err)
+	}
+	if err := c.Close(context.Background()); err != nil {
+		t.Fatalf("成功后二次 Close 应返回 nil，实得 %v", err)
+	}
 }
 
 // TestStaticInstance_OmittedWeightUsable 回归（#61）：门面入口配置静态实例
