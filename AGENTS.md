@@ -1,7 +1,7 @@
 # AGENTS.md — oekit/nns
 
 > NNS 服务治理客户端——provider 无关发现/配置/实例缓存
-> 当前版本：`v0.13.1` · module：`github.com/oekit/nns` · org：[oekit = Open Easy Kit](https://oekit.github.io)
+> 当前版本：`v0.14.0` · module：`github.com/oekit/nns` · org：[oekit = Open Easy Kit](https://oekit.github.io)
 
 ## 本仓包含
 - **根模块** `./`（NNSClient 门面 + `client/` + `metadata/`）：零第三方依赖（根 go.mod 0 indirect）
