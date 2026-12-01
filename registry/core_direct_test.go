@@ -178,11 +178,11 @@ func TestWithRegistrarSource_LazyResolution(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BuildInstance: %v", err)
 	}
-	if err := core.RegisterInstance(context.Background(), inst); err == nil {
+	if gateErr := core.RegisterInstance(context.Background(), inst); gateErr == nil {
 		t.Error("unresolved registrar must hit the gate, not register silently")
 	}
 	current = fr // 装配到达
-	if err := core.RegisterInstance(context.Background(), inst); err != nil {
+	if err = core.RegisterInstance(context.Background(), inst); err != nil {
 		t.Fatalf("RegisterInstance after assembly: %v", err)
 	}
 	regCtx, _ := fr.snapshot()
@@ -196,7 +196,7 @@ func TestWithRegistrarSource_LazyResolution(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BuildInstance: %v", err)
 	}
-	if err := core2.RegisterInstance(context.Background(), inst2); err != nil {
+	if err = core2.RegisterInstance(context.Background(), inst2); err != nil {
 		t.Fatalf("RegisterInstance with nil-hook fallback: %v", err)
 	}
 	if regCtx2, _ := fr2.snapshot(); regCtx2 == nil {
@@ -215,10 +215,10 @@ func TestWithMockGate_HookForm(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BuildInstance: %v", err)
 	}
-	if err := mockCore.RegisterInstance(context.Background(), inst); err != nil {
+	if err = mockCore.RegisterInstance(context.Background(), inst); err != nil {
 		t.Errorf("mock mode should be a silent no-op, got %v", err)
 	}
-	if err := mockCore.DeregisterInstance(context.Background(), inst); err != nil {
+	if err = mockCore.DeregisterInstance(context.Background(), inst); err != nil {
 		t.Errorf("mock mode should be a silent no-op, got %v", err)
 	}
 
