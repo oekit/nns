@@ -118,6 +118,10 @@ type ServiceClient struct {
 	// （门面创建、门面关闭），client 只清理自身监听状态
 	closed    atomic.Bool
 	closeOnce sync.Once
+	// closeErr（家族范本 middleware BufferedSink#209 形态）：首次 Close 的
+	// 错误终态——错误不只活在首调用栈上，后续（含并发）调用回读同一终态。
+	// 写入只在 closeOnce.Do 内，sync.Once 保证写入与后续回读 happens-before。
+	closeErr error
 
 	// 本地实例缓存 - 解决网络不通时的容错
 	instanceCache   map[string][]registry.Instance
@@ -335,16 +339,20 @@ func (c *ServiceClient) namingAvailable() bool {
 //
 // 签名即仓规「Close(ctx) error」单入口（v0.11.0 起）：
 //   - **ctx 有界**：关闭要调 SDK 的 Unsubscribe / StopListenConfig，SDK 不响应时
-//     无界 Close **永久挂住**（调用方无从得知卡在哪一步）——ctx 由调用方给，
-//     无界场景显式传 context.Background()；此前的无参 Close() 走默认 5s 上限
-//     （内部仍套 closeDefaultTimeout 5s 封顶），壳已随同名双入口一并删除。
+//     无界 Close **永久挂住**（调用方无从得知卡在哪一步）——内部预算按
+//     调用方 deadline 收敛：调用方显式给了预算（如 30s）就按调用方预算收敛
+//     （「ctx 由调用方给」承诺成立，不再被偷缩到 5s）；无 deadline 才兜底
+//     closeDefaultTimeout 5s（防挂底座，挡「传 context.Background() 又没设
+//     预算」的无界挂死面）。此前的无参 Close() 壳已随同名双入口一并删除。
 //   - **错误不吞**：注销订阅 / 停止配置监听的失败原样返回（历史无参壳用
 //     `_ =` 吞错，v0.11.0 删除）。
 //
-// 幂等：sync.Once，重复调用只有第一次真正执行、错误一致。
+// 幂等：sync.Once，重复调用只有第一次真正执行；错误终态回放（家族范本
+// middleware BufferedSink#209）：首调的错误记入 closeErr，后续（含并发）
+// 调用回读同一终态——重复调用错误一致（成功后二次 Close 返回 nil）。
 func (c *ServiceClient) Close(ctx context.Context) error {
-	var errs []error
 	c.closeOnce.Do(func() {
+		var errs []error
 		c.mu.Lock()
 		c.closed.Store(true)
 		services := make([]string, 0, len(c.watchedServices))
@@ -384,7 +392,8 @@ func (c *ServiceClient) Close(ctx context.Context) error {
 		c.callbackMu.Unlock()
 
 		ctx = contextx.OrBackground(ctx)
-		closeCtx, cancel := context.WithTimeout(ctx, closeDefaultTimeout)
+		// 预算按调用方 deadline 收敛、无 deadline 兜底 5s（见 closeBudget）。
+		closeCtx, cancel := context.WithTimeout(ctx, closeBudget(ctx))
 		defer cancel()
 
 		// #152：等在途注册出结果（closeCtx 预算内）。等待不持锁——注册方
@@ -433,17 +442,37 @@ func (c *ServiceClient) Close(ctx context.Context) error {
 				}
 			}
 		}
+		c.closeErr = errors.Join(errs...)
 	})
-	return errors.Join(errs...)
+	// 终态回放（BufferedSink#209 形态）：Do 返回即首调闭包已完结
+	// （sync.Once 保证写入可见），每个调用方拿同一份终态。
+	return c.closeErr
 }
 
-// closeDefaultTimeout 是 Close 内部在调用方 ctx 之上再套的封顶（v0.11.0 起
-// Close 是唯一入口，无参壳已删；本常量语义不变）。
+// closeDefaultTimeout 是 Close 内部预算的兜底值（v0.11.0 起 Close 是唯一
+// 入口，无参壳已删）：调用方 ctx 无 deadline 时才使用。
+//
+// 预算语义（第七轮审计 Lane3 P3 修正，此前是「无条件再套 5s 封顶」，与头部
+// 「ctx 由调用方给」矛盾）：调用方 ctx 带 deadline 时按调用方预算收敛——
+// 调用方给 30s 就用 30s，不再被偷缩到 5s；无 deadline 才兜底 5s。防挂职责
+// 不变：宁可「关不干净但返回」也不要「永远挂着」，兜底挡住的正是「传
+// context.Background() 又没设预算」的无界挂死面。
 //
 // 关闭流程要调 SDK 的 Unsubscribe / StopListenConfig，这些调用在 SDK 不响应
-// 时会一直阻塞 ⇒ Close 永久挂住、调用方无从得知卡在哪一步。无论调用方传什么
-// ctx，内部都再套 5s 封顶：宁可「关不干净但返回」也不要「永远挂着」。
+// 时会一直阻塞 ⇒ Close 永久挂住、调用方无从得知卡在哪一步。
 const closeDefaultTimeout = 5 * time.Second
+
+// closeBudget 计算本次 Close 的内部预算：调用方 ctx 已带 deadline 时取剩余
+// 时长（closeCtx 由调用方 ctx 派生，父 deadline 自动绑定，预算与之精确对齐；
+// 预算已耗尽时取负值 ⇒ WithTimeout 立即到期，各步以已取消 ctx 快速收尾），
+// 无 deadline 兜底 closeDefaultTimeout（防挂底座）。
+func closeBudget(ctx context.Context) time.Duration {
+	deadline, ok := ctx.Deadline()
+	if !ok {
+		return closeDefaultTimeout
+	}
+	return time.Until(deadline)
+}
 
 // MockMode 返回是否处于 Mock 模式。供 transport 适配器区分
 // "mock 静默跳过"与"降级（registrar 不可用）"两种 registrar==nil 场景。
