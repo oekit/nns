@@ -314,17 +314,13 @@ func (c *RegisterCore) DeregisterInstanceContext(ctx context.Context, inst ereg.
 // 显式 WithDefaultServiceName → WithLocalServiceName 钩子（ServiceClient
 // 形态的 Init 声明名；直连形态无钩子即两级链）。均为空时返回空串
 // （保持 fail-closed，由 ToInstance 硬报错）。
+//
+// registry#291 收编后本函数是 [sdbridge.ResolveServiceName] 的薄委托（原
+// 12 行本地副本删除）：兜底链语义逐字一致，含 nil 钩子安全与均空
+// fail-closed。差异点仅为取值来源——本包的配置面字段/钩子经入参传入，
+// sdbridge 不能反向依赖 nns（见包文档「为什么是根模块子包」）。
 func (c *RegisterCore) resolveServiceName(name string) string {
-	if name != "" {
-		return name
-	}
-	if c.defaultServiceName != "" {
-		return c.defaultServiceName
-	}
-	if c.localServiceNameFn != nil {
-		return c.localServiceNameFn()
-	}
-	return ""
+	return sdbridge.ResolveServiceName(name, c.defaultServiceName, c.localServiceNameFn)
 }
 
 // currentRegistrar 解析当次调用生效的 registrar：有 source 钩子（ServiceClient
@@ -351,13 +347,21 @@ func (c *RegisterCore) mockGate() bool {
 // 注册中心不可达）静默放行会让服务「正常启动但永不可被发现」且无当次调用
 // 信号——显式报错对齐 bootstrap Register 失败即回滚的行为（降级文案 =
 // errPrefix + 历史正文后缀，register/deregister 各自保持历史全文）。
+//
+// registry#291 收编后门控分支是 [sdbridge.ApplyRegistrar] 的薄委托（原
+// 10 行本地副本删除）。本函数保留的适配层（不改 sdbridge 公开契约）：
+//   - mock 门控惰性求值：sdbridge 的 mockMode 是立即求值的 bool 入参，而
+//     本包历史语义只在 registrar 未装配时调用 mockGate 钩子（registrar
+//     在场不触碰 ServiceClient 状态，钩子可能有副作用/成本）；故仅在 nil
+//     分支内取值，观测行为逐字保持。
+//   - 降级错误载体：由 sdbridge 的未导出 error 类型给出（此前为
+//     pkgerrors.Newf = fmt.Errorf 的 *errors.errorString）；Error() 文案
+//     逐字相同，本包从未承诺降级错误的 As/Is 可判定性，无消费方受影响。
 func (c *RegisterCore) applyRegistrar(degradedSuffix string, apply func(reg ereg.Registrar) error) error {
 	reg := c.currentRegistrar()
+	var mockMode bool
 	if reg == nil {
-		if c.mockGate() {
-			return nil // mock 模式：静默跳过
-		}
-		return pkgerrors.Newf("%s%s", c.errPrefix, degradedSuffix)
+		mockMode = c.mockGate()
 	}
-	return apply(reg)
+	return sdbridge.ApplyRegistrar(reg, mockMode, c.errPrefix+degradedSuffix, apply)
 }
