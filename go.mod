@@ -6,6 +6,6 @@ require (
 	github.com/oekit/concurrency v0.43.1
 	github.com/oekit/core v0.22.0
 	github.com/oekit/logx v0.14.0
-	github.com/oekit/pkg v0.69.1
+	github.com/oekit/pkg v0.70.0
 	github.com/oekit/registry v0.11.3
 )
