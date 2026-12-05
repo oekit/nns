@@ -57,7 +57,7 @@ require (
 	github.com/oekit/concurrency v0.43.1 // indirect
 	github.com/oekit/core v0.22.0 // indirect
 	github.com/oekit/pkg v0.69.1 // indirect
-	github.com/oekit/registry v0.11.2 // indirect
+	github.com/oekit/registry v0.11.3 // indirect
 	github.com/orcaman/concurrent-map v0.0.0-20210501183033-44dafcb38ecc // indirect
 	github.com/pkg/errors v0.9.1 // indirect
 	github.com/prometheus/client_golang v1.23.2 // indirect
