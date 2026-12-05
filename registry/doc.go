@@ -42,6 +42,11 @@
 //     "nns registry: ..."（ServiceClient 形态，#296 口径零变化）；直连薄壳
 //     注入 "hertz registry: "/"kitex registry: "，各自历史错误/panic 文案
 //     逐字保留（调用方不应解析错误文案，语义不变）
+//   - 服务名兜底链与 mock/降级门控薄委托 registry/sdbridge 的同名导出
+//     （[github.com/oekit/registry/sdbridge].ResolveServiceName /
+//     ApplyRegistrar，registry#291 收编）：本包不再保留两份逐字副本，仅保留
+//     「mock 门控惰性求值」的最小适配（sdbridge 的 mockMode 是立即求值
+//     bool，本包历史语义只在 registrar 未装配时触碰钩子）
 //   - 预算选项 d <= 0 的构造期 panic 文案随 errPrefix 前缀化（fail-fast
 //     语义不变）
 //   - mock 门控（ServiceClient 形态）、服务名兜底链、预算缺省值
