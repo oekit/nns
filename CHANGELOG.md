@@ -1,3 +1,7 @@
+## [v0.14.1] — 2026-12-05
+
+- refactor(registry): resolveServiceName/applyRegistrar 薄委托 registry/sdbridge 同名导出（收编 15 行孪生副本；保留 mockGate 惰性求值适配与降级错误载体差异点注释）；行为不变（5 组输入/降级文案/惰性门控对拍测试钉住）。
+
 ## [nacos/v0.2.0] — 2026-12-02
 
 - refactor(nacos)!: ProviderFunc 升格错误通道 []func() → []func() error（nns#321 同 train 欠账——sdkClosers 错误不吞，闭包补 nil 适配；hertz/nns/tests 编译撞点即此，发版后抬嵌套地板即全绿）
