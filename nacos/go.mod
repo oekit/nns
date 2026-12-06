@@ -13,7 +13,7 @@ go 1.26.0
 // 重依赖。门面本体（NNSClient/NNSOption/方法集）仍在父仓，经 NewWithProvider
 // 承接本模块的装配结果。
 require (
-	github.com/oekit/logx v0.14.0
+	github.com/oekit/logx v0.15.0
 	github.com/oekit/nns v0.14.1
 	github.com/oekit/registry/nacos v0.4.0
 	github.com/oekit/registry/nacosimpl v0.3.2
@@ -54,7 +54,7 @@ require (
 	github.com/modern-go/reflect2 v1.0.2 // indirect
 	github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822 // indirect
 	github.com/nacos-group/nacos-sdk-go/v2 v2.3.6 // indirect
-	github.com/oekit/concurrency v0.43.1 // indirect
+	github.com/oekit/concurrency v0.43.2 // indirect
 	github.com/oekit/core v0.22.0 // indirect
 	github.com/oekit/pkg v0.70.1 // indirect
 	github.com/oekit/registry v0.11.3 // indirect
