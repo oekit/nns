@@ -1,0 +1,49 @@
+# nns/nacos API 生命周期清单（嵌套模块）
+#
+# 口径单源见 oekit/matrix-tools/docs/api-lifecycle-guide.md
+# （三档分级、breaking 定义、since 复算公式、嵌套模块边界与 symbols remove 纪律）。
+#
+# 本模块是**独立模块**（module github.com/oekit/nns/nacos，自带 go.mod 与
+# nacos/vX.Y.Z tag 线），因此**独立成册**：父模块 nns 的 api-lifecycle.yaml
+# 不登记本模块的包。双面设计与父清单同源：
+#   1. 清单里登记的每个包，其 package doc 的「// 生命周期: <级别>」必须与本清单
+#      level 一致；
+#   2. 清单必须覆盖本模块全部生产包（新增包不登记 = 门禁红）；
+#   3. Deprecated 条目必须给 replacement 且符号真实存在。
+#
+# 判据脚本住治理仓 matrix-tools（本仓只留声明面：清单 + 包注释 + 仓根
+# docs/api-compat.md），消费方依赖图不受影响。CI 对两个模块各调用一次门禁
+# （`for mod in . nacos`），嵌套模块的 --check-compat-doc 自动向上查找仓根的
+# docs/api-compat.md 承诺表（「模块」列写 nacos 的行）。
+#
+# 字段口径：
+#   - pkg：包路径（相对**本模块**根；根包写作 "."）。
+#   - level：Experimental / Stable / Deprecated 三档。
+#   - since：当前级别承诺自**本模块版本线**的哪一版起生效（写作 vX.Y.Z，不带
+#     nacos/ 前缀——门禁只认 vX.Y.Z 形态）。
+#   - reason：定级理由，必填。
+#
+# 「实测消费方」口径：oekit 工作区内除 nns 自身外的全部 git 仓，逐仓扫
+# HEAD 源码里 github.com/oekit/nns/nacos 的 import（生产与 _test.go 分列；
+# oekit/matrix.go 的元数据字符串不算 import）。父仓根包对「nns/nacos」的
+# 文档提及不算 import。
+#
+# since 依据（可复算）：本模块自 nacos/v0.1.0 拆分首发（nns#289，2026-11-30，
+# 自根包迁出的 nnsnacos.New 签名与行为逐字迁移）；此后有一次已公告的导出面
+# breaking——nacos/v0.2.0 ProviderFunc 升格错误通道 []func() → []func() error
+# （nns#321 同 train 欠账，sdkClosers 错误不吞）。按「承诺自最后 breaking 的
+# 下一发布版起算」口径，since 应记 nacos/v0.2.0 之后的下一个发布版；该版
+# 尚未发布，本清单随下一发布版首发，按 registry/nacos 先例（nacos/v0.4.1 预填
+# 回改纪律）预填 v0.3.0 并在此自披露：**发版落地时须核对实际版本号并回改本
+# 字段与仓根 docs/api-compat.md 承诺表（两者同 PR 改）**。
+
+version: 1
+
+packages:
+  - pkg: .
+    level: Stable
+    since: v0.3.0
+    reason: Nacos 默认装配构造根包（New：Nacos Bootstrap 配置 → naming/config 客户端装配 → NewWithProvider 注入根门面，mock 门控、group 灌入、#210 naming/config 独立降级语义随签名逐字迁移），模块自 nacos/v0.1.0 拆分首发（依赖隔离：nacos-sdk-go v2 + alibaba 全树关在本嵌套模块，父仓回归零 nacos-sdk）。实测消费方 2 个仓：生产 1 仓 1 个 import 文件（bootstrap/nacos/nns.go 的 nnsnacos.New 唯一焊点）+ 测试 2 仓 2 个测试 import 文件（hertz/nns/tests 1、nns-endpoint 1）——bootstrap 的 Nacos 接线是真实生产下游。已公告 breaking 一次：nacos/v0.2.0 ProviderFunc 升格错误通道 []func() → []func() error（nns#321，闭包补 nil 适配，hertz 撞点已同 train 修）；v0.2.0 之后导出面零变化 ⇒ 判据面已定型，定 Stable。since 按口径记最后 breaking 的下一发布版：该版尚未发布，本清单随下一发布版首发，预填 v0.3.0（发版落地时核对回改，见头部自披露）。
+
+# 本波无 Deprecated 包，也无已标 // Deprecated: 的导出符号——symbols 段留空。
+symbols:

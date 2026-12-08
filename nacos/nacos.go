@@ -22,6 +22,8 @@
 // 返回的 *nns.NNSClient 与其余门面能力（Init/Register/Subscribe/Close...）
 // 一律来自 provider 无关的根包 github.com/oekit/nns——本包只承载「Nacos
 // 配置 → provider 注入」的默认装配，经根包 NewWithProvider 注入。
+//
+// 生命周期: Stable
 package nacos
 
 import (

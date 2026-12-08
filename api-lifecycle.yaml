@@ -1,0 +1,71 @@
+# nns API 生命周期清单（根模块）
+#
+# 口径单源见 oekit/matrix-tools/docs/api-lifecycle-guide.md
+# （三档分级、breaking 定义、since 复算公式、嵌套模块边界与 symbols remove 纪律）。
+#
+# 双面设计（口径与 registry / pkg / logx / core / bootstrap / network / workflow
+# 的 api-lifecycle.yaml 同源，但**独立成册**）：本文件既是「声明面」（每个生产包
+# 的稳定性分级 + 定级理由，供消费方与 AI 对齐），也是「可执行面」（由
+# matrix-tools 的门禁脚本逐条校验，违反即红）。
+#
+#   1. 清单里登记的每个包，其**包注释标记**必须与本清单的 level 一致——
+#      「文档里写了但代码里没改」的漂移在门禁处变红；
+#   2. 清单必须覆盖**全部生产包**（新增包不登记 = 门禁报「未登记」）；
+#   3. Deprecated 条目必须给 replacement（完整符号路径），且该符号必须真实存在。
+#
+# 为什么清单住本仓、门禁住 matrix-tools：判定逻辑放治理仓（matrix-tools），
+# 本仓只留声明面（清单 + 包注释标记 + docs/api-compat.md），消费方依赖图不受
+# 影响。这与 oekit/oekit 的 BOM 门禁同一套范式：
+# 「判据脚本住在治理仓，本仓只有产物」。
+#
+# 字段口径：
+#   - pkg：包路径（相对**本模块**根；根包写作 "."；嵌套包用 / 分隔）。
+#   - level：三档级别之一，必须与该包 package doc 的「// 生命周期: <级别>」一致。
+#   - since：**当前级别**承诺自哪一版起生效（口径书唯一公式：最后一次已公告
+#     breaking 之后的下一个已发布版本；从未 breaking 的包取首次落地的已发布
+#     版本。复算命令见 docs/api-compat.md）。
+#   - reason：定级理由，每条必填——定级是一份承诺，没有理由的承诺无从复核。
+#
+# ★ 嵌套模块 nacos **不在本清单里**：它有自己的 go.mod、自己的 module 路径
+#   （github.com/oekit/nns/nacos）、自己的 tag 线（nacos/vX.Y.Z）⇒ 它是
+#   **独立模块**，独立成册（nacos/api-lifecycle.yaml）。Go 的嵌套模块规则决定
+#   了父模块的 import 图里根本到不了它们——登记进父模块等于给不属于本模块的
+#   import 路径写兼容承诺。
+#
+# 「实测消费方」的口径（可复算，与 registry / network / workflow 接入波同款）：
+#   候选集 = oekit 工作区（矩阵各仓的公共父目录）里除 nns 自身外的全部 git 仓，
+#   逐仓扫 HEAD 源码里 github.com/oekit/nns 及其子包的 import（生产 import 与
+#   _test.go 分列；oekit/matrix.go 的元数据字符串不算 import；
+#   matrix-tools/scripts/cross_org_consumers.json 登记的跨 org 候选仓亦零命中）
+#   ⇒ 包级消费面；计数单位是「消费方仓数」+「import 文件数」。同仓嵌套模块
+#   （nacos）对父仓的消费属于模块边界内自用，不计外部下游。
+#
+# since 依据（可复算）：本仓自 v0.4.0 起包提升至模块根（import 路径定为
+# github.com/oekit/nns[/client|/metadata]）；此后逐包的最后已公告 breaking 与
+# 「下一发布版」推导见各条 reason 与 docs/api-compat.md 的分级依据。
+
+version: 1
+
+packages:
+  # ── Stable（3 个）：有真实生产下游 + 判据面已定型 ──
+  - pkg: .
+    level: Stable
+    since: v0.14.1
+    reason: NNS 服务治理门面根包（NNSClient/NNSOption + NewWithProvider + Init/RegisterAs/DeregisterAs/Subscribe/Close），v0.4.0 随包提升至模块根。实测消费方 4 个仓：生产 1 仓 1 个 import 文件（bootstrap/nacos 的 newNNSClient 缝）+ 测试 4 仓 6 个测试 import 文件（bootstrap 3、hertz 1、kitex 1、nns-endpoint 1）。根包的已公告 breaking 均已收口：v0.11.0 Close 双入口归一为 Close(ctx) error（#279）、v0.12.0 nns.New 迁入嵌套模块 nacos（#289，迁移一行改 import）、v0.14.0 ProviderFunc 升格错误通道 []func() → []func() error（#321，与 nacos/v0.2.0 同 train，闭包补 nil 适配）；按「最后 breaking v0.14.0 的下一发布版」口径 since 记 v0.14.1（当前最新发布版）。v0.14.1 仅 registry 薄委托重构，根包导出面零变化 ⇒ 判据面已定型，有真实生产下游，定 Stable。
+  - pkg: client
+    level: Stable
+    since: v0.12.0
+    reason: NNS 治理核心（ServiceClient + 多级降级链：短路静态/mock/新鲜缓存/singleflight Discover/stale 缓存/兜底静态，Provider 注入不耦合 SDK）。实测消费方 3 个仓：生产 3 仓 7 个 import 文件 + 测试 3 仓 12 个测试 import 文件（hertz 2+1、kitex 2+4、nns-endpoint 3+7）——hertz/kitex 适配层与 nns-endpoint 的默认发现/配置路径。已公告 breaking 密集但早已收口：v0.5.9 Register/Deregister 幂等 no-op（#66）、v0.8.0 OnConfigChange 增返回句柄（#157）、v0.9.0 删 GetRegistrar 双访问器（#146 终局）、v0.11.0 Close/CloseWithContext 双入口归一为 Close(ctx) error + 删零返回点哨兵 ErrRegistrarUnavailable（#279/#277）；按「最后 breaking v0.11.0 的下一发布版」口径 since 记 v0.12.0。v0.12.0 之后仅 additive/未标 BREAKING 的收敛（v0.14.0 的 #321 在本包只新增未导出 closeBudget helper，Close 错误终态回放属行为向契约收敛）⇒ 判据面已定型，定 Stable。
+  - pkg: registry
+    level: Stable
+    since: v0.14.1
+    reason: 服务（反）注册胶水的框架无关单源（RegisterCore/NewServiceClientCore + With* 选项族 + 三级兜底链 + mock 门控 + 预算化 (反)注册），v0.13.0 首发收编 hertz/kitex 两仓 ~140 行逐字孪生（nns#296/#320）。实测消费方 2 个仓：生产 2 仓 4 个 import 文件 + 测试 2 仓 2 个测试 import 文件（hertz 2+1、kitex 2+1）——hertz/registry 与 kitex/registry/kitex 直连薄壳即本包承接的下游。v0.14.0 已公告 breaking（refactor(registry)!：NewRegisterCore 构造入参放宽为 ereg.Registrar 接口 + NewServiceClientCore 适配缝，消费方随 hertz#452/kitex#397 同 train 迁移）；按「最后 breaking v0.14.0 的下一发布版」口径 since 记 v0.14.1（当前最新发布版，v0.14.1 仅薄委托重构、导出面零变化）⇒ 接口形态已在 v0.14.0 定型，有真实生产下游，定 Stable。
+
+  # ── Experimental（1 个）：零生产消费方，不承诺兼容 ──
+  - pkg: metadata
+    level: Experimental
+    since: v0.8.0
+    reason: NNS 元数据类型与常量（ServiceName 解析、ServiceBasic 配置、MySQL/Redis/HTTP/RocketMQ/Kafka/ES 认证信息、协议/LB 常量）。实测生产消费方 0 个仓——唯一消费面是 nns-endpoint 的 4 个测试 import 文件（只被 _test.go 引用）。已公告 breaking 一次：v0.7.0 删三个零引用导出成员（metadata.GRPCOption + ServiceBasic.GetEndpoints/GetTimeoutRetryConfig，#139 删前全工作区 grep 复核零引用）；按「最后 breaking v0.7.0 的下一发布版」口径 since 记 v0.8.0。生产消费方为零 ⇒ 按口径书默认 Experimental，待有外部生产下游接手或接口面冻结后再评估晋升。
+
+# 本波无 Deprecated 包，也无已标 // Deprecated: 的导出符号——symbols 段留空。
+symbols:
