@@ -89,4 +89,6 @@
 //	b.Run(func(app *bootstrap.App) error {
 //	    // ...
 //	})
+//
+// 生命周期: Stable
 package nns

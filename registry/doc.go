@@ -71,4 +71,6 @@
 // ServiceClient 形态（hertz/nns、kitex/nns）：
 //
 //	core := nnsregistry.NewServiceClientCore(c, opts...)
+//
+// 生命周期: Stable
 package registry

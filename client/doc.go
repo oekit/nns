@@ -19,4 +19,6 @@
 //
 // 该包被 nns/kitex、nns/hertz、nns/endpoint 适配层消费，将完整降级链
 // 桥接到各框架的服务发现接口。
+//
+// 生命周期: Stable
 package client
