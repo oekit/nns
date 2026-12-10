@@ -1,3 +1,11 @@
+## [v0.14.2] — 2026-12-10
+
+- feat(api-lifecycle): 根模块与 nacos 嵌套模块接入 API 生命周期清单与门禁（--check-compat-doc）（#348）; ci(security): 启用 CodeQL 定时扫描（oekit/oekit#388）
+
+## [nacos/v0.2.1] — 2026-12-10
+
+- feat(api-lifecycle): 根模块与 nacos 嵌套模块接入 API 生命周期清单与门禁（--check-compat-doc）（#348）; ci(security): 启用 CodeQL 定时扫描（oekit/oekit#388）
+
 ## [v0.14.1] — 2026-12-05
 
 - refactor(registry): resolveServiceName/applyRegistrar 薄委托 registry/sdbridge 同名导出（收编 15 行孪生副本；保留 mockGate 惰性求值适配与降级错误载体差异点注释）；行为不变（5 组输入/降级文案/惰性门控对拍测试钉住）。
