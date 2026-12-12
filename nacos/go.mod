@@ -56,7 +56,7 @@ require (
 	github.com/nacos-group/nacos-sdk-go/v2 v2.3.6 // indirect
 	github.com/oekit/concurrency v0.49.0 // indirect
 	github.com/oekit/core v0.23.1 // indirect
-	github.com/oekit/pkg v0.80.1 // indirect
+	github.com/oekit/pkg v0.81.0 // indirect
 	github.com/oekit/registry v0.11.5 // indirect
 	github.com/orcaman/concurrent-map v0.0.0-20210501183033-44dafcb38ecc // indirect
 	github.com/pkg/errors v0.9.1 // indirect
