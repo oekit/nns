@@ -54,7 +54,7 @@ require (
 	github.com/modern-go/reflect2 v1.0.2 // indirect
 	github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822 // indirect
 	github.com/nacos-group/nacos-sdk-go/v2 v2.3.6 // indirect
-	github.com/oekit/concurrency v0.48.0 // indirect
+	github.com/oekit/concurrency v0.49.0 // indirect
 	github.com/oekit/core v0.23.1 // indirect
 	github.com/oekit/pkg v0.79.0 // indirect
 	github.com/oekit/registry v0.11.5 // indirect
