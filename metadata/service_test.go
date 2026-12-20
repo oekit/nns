@@ -29,20 +29,56 @@ func TestInstance_Addr_LargePort(t *testing.T) {
 
 func TestNewServiceBasic_Defaults(t *testing.T) {
 	sb := NewServiceBasic()
-	if sb.ConnTimeout != 1000 {
-		t.Errorf("expected ConnTimeout 1000, got %d", sb.ConnTimeout)
+	if sb.ConnTimeout != DefaultConnTimeoutMS {
+		t.Errorf("expected ConnTimeout %d, got %d", DefaultConnTimeoutMS, sb.ConnTimeout)
 	}
-	if sb.ReadTimeout != 5000 {
-		t.Errorf("expected ReadTimeout 5000, got %d", sb.ReadTimeout)
+	if sb.ReadTimeout != DefaultReadTimeoutMS {
+		t.Errorf("expected ReadTimeout %d, got %d", DefaultReadTimeoutMS, sb.ReadTimeout)
 	}
-	if sb.WriteTimeout != 5000 {
-		t.Errorf("expected WriteTimeout 5000, got %d", sb.WriteTimeout)
+	if sb.WriteTimeout != DefaultWriteTimeoutMS {
+		t.Errorf("expected WriteTimeout %d, got %d", DefaultWriteTimeoutMS, sb.WriteTimeout)
 	}
-	if sb.Retry != 3 {
-		t.Errorf("expected Retry 3, got %d", sb.Retry)
+	if sb.Retry != DefaultRetry {
+		t.Errorf("expected Retry %d, got %d", DefaultRetry, sb.Retry)
 	}
 	if sb.Lb != LbRoundRobin {
 		t.Errorf("expected LbRoundRobin, got %q", sb.Lb)
+	}
+}
+
+// TestServiceBasic_ApplyDefaultsIfZero 回归（#378 P2）：零值兜底单源——
+// 未配置（<=0）的超时项回填缺省，显式取值（含 1–49ms 低延迟有意取值）原样
+// 保留；回填结果与 NewServiceBasic 一致（防双处默认值漂移）。
+func TestServiceBasic_ApplyDefaultsIfZero(t *testing.T) {
+	// 零值全兜底，结果与构造期缺省一致（防漂移断言）
+	zero := &ServiceBasic{}
+	zero.ApplyDefaultsIfZero()
+	want := NewServiceBasic()
+	if zero.ConnTimeout != want.ConnTimeout || zero.ReadTimeout != want.ReadTimeout || zero.WriteTimeout != want.WriteTimeout {
+		t.Fatalf("backfilled timeouts must equal NewServiceBasic defaults, got %d/%d/%d want %d/%d/%d",
+			zero.ConnTimeout, zero.ReadTimeout, zero.WriteTimeout,
+			want.ConnTimeout, want.ReadTimeout, want.WriteTimeout)
+	}
+	// Retry/Lb 不回填：0 是合法语义（不重试）、"" 由消费端回落 roundrobin
+	if zero.Retry != 0 {
+		t.Errorf("Retry must not be backfilled (0 = no retry is valid), got %d", zero.Retry)
+	}
+	if zero.Lb != "" {
+		t.Errorf("Lb must not be backfilled, got %q", zero.Lb)
+	}
+
+	// 显式值（含 1–49ms 低延迟有意取值，#127 口径）原样保留；负值按未配置回填
+	b := &ServiceBasic{ConnectionConfig: ConnectionConfig{
+		ConnTimeout:  20,
+		ReadTimeout:  30,
+		WriteTimeout: -1,
+	}}
+	b.ApplyDefaultsIfZero()
+	if b.ConnTimeout != 20 || b.ReadTimeout != 30 {
+		t.Fatalf("explicit small timeouts must be preserved, got %d/%d", b.ConnTimeout, b.ReadTimeout)
+	}
+	if b.WriteTimeout != DefaultWriteTimeoutMS {
+		t.Fatalf("negative timeout must backfill to %d, got %d", DefaultWriteTimeoutMS, b.WriteTimeout)
 	}
 }
 

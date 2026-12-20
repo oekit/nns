@@ -307,16 +307,60 @@ func TestLocalServiceInit_FromConfigStore(t *testing.T) {
 	}
 }
 
-func TestLocalServiceInit_ConfigStoreError_Defaults(t *testing.T) {
+// TestLocalServiceInit_ConfigStoreError_Propagates 回归（#378 P1）：缺省严格
+// 口径下，配置拉取失败必须聚合上抛且点名服务与阶段——此前只 Warn 并返回
+// nil error，NNSClient.Init 因此对配置失败返回成功，服务以全默认超时/重试
+// 静默启动（对齐 LoadDepService 的聚合上抛口径与 GetService 的 #77 判例）。
+// 默认值兜底仍照常绑定发布（尽力而为 + 上抛）。
+func TestLocalServiceInit_ConfigStoreError_Propagates(t *testing.T) {
 	store := registrymocks.NewConfigStore()
 	store.Err = errors.New("nacos down")
 	c := newTestClient(t, WithConfigStore(store))
 
 	basic, err := c.LocalServiceInit(context.Background(), "svc-x")
-	if err != nil {
-		t.Fatalf("should fall back to defaults, got error: %v", err)
+	if err == nil {
+		t.Fatal("config fetch failure must propagate (#378): got nil error")
 	}
-	// Should return defaults
+	if !strings.Contains(err.Error(), "get config [svc-x]") {
+		t.Fatalf("aggregated error must name service and stage, got: %v", err)
+	}
+	if !errors.Is(err, store.Err) {
+		t.Fatalf("wrapped error must unwrap to store error, got: %v", err)
+	}
+	// 默认值兜底不撤销：服务仍以默认配置可用（LoadDepService 同款）
+	if basic == nil || basic.ConnTimeout != 1000 {
+		t.Fatalf("expected default-bound basic, got %+v", basic)
+	}
+}
+
+// TestLocalServiceInit_UnmarshalCorrupt_Propagates 回归（#378 P1）：配置 JSON
+// 损坏同样聚合上抛（点名 unmarshal 阶段），不再静默回落默认值。
+func TestLocalServiceInit_UnmarshalCorrupt_Propagates(t *testing.T) {
+	store := registrymocks.NewConfigStore()
+	store.Configs["svc-bad/DEFAULT_GROUP"] = `{"conn_timeout": "not-a-number"`
+	c := newTestClient(t, WithConfigStore(store))
+
+	_, err := c.LocalServiceInit(context.Background(), "svc-bad")
+	if err == nil {
+		t.Fatal("corrupt config must propagate (#378): got nil error")
+	}
+	if !strings.Contains(err.Error(), "unmarshal config [svc-bad]") {
+		t.Fatalf("aggregated error must name unmarshal stage and service, got: %v", err)
+	}
+}
+
+// TestLocalServiceInit_ConfigStoreError_Optional 回归（#378 P1）：显式
+// WithLocalConfigOptional(true) 恢复软降级——失败只 Warn，返回默认值与 nil
+// error（本地联调「配不起配置中心也能跑」的逃生口）。
+func TestLocalServiceInit_ConfigStoreError_Optional(t *testing.T) {
+	store := registrymocks.NewConfigStore()
+	store.Err = errors.New("nacos down")
+	c := newTestClient(t, WithConfigStore(store), WithLocalConfigOptional(true))
+
+	basic, err := c.LocalServiceInit(context.Background(), "svc-opt")
+	if err != nil {
+		t.Fatalf("optional mode must degrade to defaults, got error: %v", err)
+	}
 	if basic.ConnTimeout != 1000 {
 		t.Errorf("expected default ConnTimeout 1000, got %d", basic.ConnTimeout)
 	}

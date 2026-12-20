@@ -224,10 +224,10 @@ func (s *failingUnsubscriber) callCount() int {
 func TestNNSClientClose_ReplaySameError(t *testing.T) {
 	sub := &failingUnsubscriber{}
 	closerBoom := errors.New("sdk closer boom")
-	c := NewWithProvider(nil, func(clientOpts []client.ClientOption, mockMode bool) ([]client.ClientOption, []func() error) {
+	c := NewWithProvider(nil, func(clientOpts []client.ClientOption, mockMode bool) ([]client.ClientOption, []func() error, *ProviderStatus) {
 		return append(clientOpts, client.WithSubscriber(sub)), []func() error{
 			func() error { return closerBoom },
-		}
+		}, nil
 	})
 
 	if err := c.ServiceClient().SubscribeService(context.Background(), "svc", func([]registry.Instance) {}); err != nil {

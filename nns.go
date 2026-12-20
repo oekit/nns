@@ -26,7 +26,11 @@ type NNSClient struct {
 	// 不吞」承诺——SDK 侧 CloseClient() 本身无错误返回（nacos-sdk-go v2 即
 	// 如此），provider 适配层以闭包补 nil 或自有错误。
 	sdkClosers []func() error
-	closeOnce  sync.Once
+	// providerStatus 承接 provider 装配的降级信息（#378，nil = 无降级信息：
+	// mock / provider 未注入 / 装配全量成功）。构造期一次性写入，随后只读
+	// ——经 Degraded()/ProviderErr() 查询，降级不再只活在 Warn 日志里。
+	providerStatus *ProviderStatus
+	closeOnce      sync.Once
 	// closeErr（家族范本 middleware BufferedSink#209 形态）：首次 Close 的
 	// 错误终态——错误不只活在首调用栈上，后续（含并发）调用回读同一终态。
 	// 写入只在 closeOnce.Do 内，sync.Once 保证写入与后续回读 happens-before。
@@ -37,12 +41,13 @@ type NNSClient struct {
 type NNSOption func(*clientOptions)
 
 type clientOptions struct {
-	cacheExpiry        time.Duration
-	mockMode           bool
-	staticInstances    map[string][]registry.Instance
-	staticFallbackOnly map[string]bool
-	fallbackOrder      client.FallbackOrder
-	localServiceConfig map[string]*metadata.ServiceBasic
+	cacheExpiry         time.Duration
+	mockMode            bool
+	staticInstances     map[string][]registry.Instance
+	staticFallbackOnly  map[string]bool
+	fallbackOrder       client.FallbackOrder
+	localServiceConfig  map[string]*metadata.ServiceBasic
+	localConfigOptional bool
 }
 
 // WithCacheExpiry 设置实例缓存的过期时间。
@@ -53,6 +58,17 @@ func WithCacheExpiry(d time.Duration) NNSOption {
 // WithMockMode 设置是否启用 Mock 模式，Mock 模式下不连接 Nacos。
 func WithMockMode(enabled bool) NNSOption {
 	return func(o *clientOptions) { o.mockMode = enabled }
+}
+
+// WithLocalConfigOptional 设置本地服务配置（Init 的 LocalServiceInit 段）的
+// 配置失败降级开关（#378）。
+//
+//   - false（缺省，严格）：配置拉取失败 / 配置 JSON 损坏时 Init 聚合上抛
+//     错误（点名服务与阶段）——不再「配置失败也返回成功」；
+//   - true（软降级）：失败只 Warn 并回落默认超时/重试，Init 照常返回 nil
+//     ——本地联调「配不起配置中心也能跑」的显式逃生口。
+func WithLocalConfigOptional(enabled bool) NNSOption {
+	return func(o *clientOptions) { o.localConfigOptional = enabled }
 }
 
 // addStaticOpt 是门面静态实例 option（WithStaticInstance / WithStaticFallback）
@@ -133,17 +149,62 @@ func WithLocalServiceConfig(serviceName string, basic *metadata.ServiceBasic) NN
 //
 // 入参 clientOpts 是 NNSOption 翻译后的 provider 无关基础选项（缓存、mock、
 // 静态实例、降级序、本地配置），mockMode 是用户经 WithMockMode 声明的开关；
-// 返回值是追加 provider 注入项后的完整选项与 provider 创建的 SDK 资源
-// closer（Close 时统一释放）。closer 带错误通道（[]func() error）：Close
-// 统一释放时逐个调用并 Join 上抛（错误不吞）；SDK 侧 closer 无错误返回
-// 时（如 nacos-sdk-go 的 CloseClient()）以闭包补 nil。实现契约：
+// 返回值是追加 provider 注入项后的完整选项、provider 创建的 SDK 资源
+// closer（Close 时统一释放）与装配降级状态（#378）。closer 带错误通道
+// （[]func() error）：Close 统一释放时逐个调用并 Join 上抛（错误不吞）；
+// SDK 侧 closer 无错误返回时（如 nacos-sdk-go 的 CloseClient()）以闭包补
+// nil。实现契约：
 //   - mockMode=true 时不得创建 SDK 连接（gRPC 长连接/后台 goroutine），
 //     返回 nil closer 即「无 SDK 资源」；group 等**非连接性**选项照常追加
-//     （与旧 nns.New 的 mock 路径同口径）；
+//     （与旧 nns.New 的 mock 路径同口径）；status 返回 nil（mock 是显式
+//     声明形态，无降级可言）；
 //   - provider 构造失败自降级（Warn 日志、缺注入项继续），不 panic 不阻断
 //     构造——nns/nacos 的 appendNacosDefaults 即该契约的参考实现（#210
-//     naming/config 两侧独立不连坐）。
-type ProviderFunc func(clientOpts []client.ClientOption, mockMode bool) (providerOpts []client.ClientOption, sdkClosers []func() error)
+//     naming/config 两侧独立不连坐）；每个降级点必须 status.Record 点名
+//     组件，装配失败从此可查询（Degraded/ProviderErr）而非只活在 Warn 里；
+//   - 无降级时 status 返回 nil 或零值均可（Degraded 均为 false）。
+//
+// ⚠️ BREAKING（v0.15.0）：签名自 v0.14.0 的双返回值升格为三返回值（追加
+// *ProviderStatus，先例 v0.14.0 #321 的 []func() → []func() error 同款）；
+// 全矩阵实现方仅 nns/nacos 一处，同 train 迁移。
+type ProviderFunc func(clientOpts []client.ClientOption, mockMode bool) (providerOpts []client.ClientOption, sdkClosers []func() error, status *ProviderStatus)
+
+// ProviderStatus 承接 provider 装配期的降级信息（ProviderFunc 第三返回值，
+// #378）：provider 各构造点失败自降级时 Record 点名组件，经 NNSClient 的
+// Degraded()/ProviderErr() 可查询——降级不再只活在一条 Warn 日志里（形态
+// 照 registry/nacos ConfigSource.Err() 先例，#53）。
+//
+// 写入只发生在构造期（NewWithProvider 内同步调用 provider 装配回调），
+// 构造完成后只读，无需加锁。nil *ProviderStatus 与零值等价：无降级。
+type ProviderStatus struct {
+	errs []error
+}
+
+// Record 记录一个装配降级点：reason 点名降级的组件（如 "naming client"），
+// err 为该点的构造错误。err 为 nil 时是 no-op。供 ProviderFunc 实现方在
+// 各失败分支调用（Warn 照发，Record 只是让降级可查询）。
+func (s *ProviderStatus) Record(reason string, err error) {
+	if s == nil || err == nil {
+		return
+	}
+	s.errs = append(s.errs, pkgerrors.Wrapf(err, "%s", reason))
+}
+
+// Degraded 返回装配过程是否出现过失败降级（任一 Record 命中即 true）。
+// nil 接收者安全（false）。mock / provider 未注入是显式声明形态，装配回调
+// 返回 nil status，不构成降级。
+func (s *ProviderStatus) Degraded() bool {
+	return s != nil && len(s.errs) > 0
+}
+
+// Err 返回全部降级点的聚合错误（errors.Join，无降级时为 nil）。nil 接收者
+// 安全。错误已按组件点名（Record 的 reason），可直接用于启动校验日志。
+func (s *ProviderStatus) Err() error {
+	if s == nil {
+		return nil
+	}
+	return errors.Join(s.errs...)
+}
 
 // NewWithProvider 用显式 provider 装配构造 NNS 客户端。
 // opts 可选配置 mock 模式、静态实例、缓存过期等（provider 无关）；
@@ -168,6 +229,7 @@ func NewWithProvider(opts []NNSOption, provider ProviderFunc) *NNSClient {
 		client.WithCacheExpiry(o.cacheExpiry),
 		client.WithMockMode(o.mockMode),
 		client.WithFallbackOrder(o.fallbackOrder),
+		client.WithLocalConfigOptional(o.localConfigOptional),
 	)
 
 	for svc, instances := range o.staticInstances {
@@ -183,24 +245,56 @@ func NewWithProvider(opts []NNSOption, provider ProviderFunc) *NNSClient {
 	}
 
 	var closers []func() error
+	var status *ProviderStatus
 	if provider != nil {
-		clientOpts, closers = provider(clientOpts, o.mockMode)
+		clientOpts, closers, status = provider(clientOpts, o.mockMode)
 	}
 
 	c := client.New(clientOpts...)
 
 	return &NNSClient{
-		client:     c,
-		sdkClosers: closers,
+		client:         c,
+		sdkClosers:     closers,
+		providerStatus: status,
 	}
+}
+
+// Degraded 返回 provider 装配过程是否出现过失败降级（#378）。
+//
+// true = 装配的某些注入项缺席（如 naming client 构造失败降级缓存/静态实例、
+// config client 构造失败退回本地配置），具体降级点经 ProviderErr() 读取。
+// false 的常见形态：装配全量成功、Mock 模式、provider 未注入（后两者是
+// 显式声明形态，不算降级）。
+//
+// 典型用法是启动期自检：New 之后、Init 之前（或之后）调用，true 时按
+// ProviderErr() 的组件点名决定中止启动（fail-fast）还是记日志继续。
+func (n *NNSClient) Degraded() bool {
+	return n.providerStatus.Degraded()
+}
+
+// ProviderErr 返回 provider 装配期全部降级点的聚合错误（errors.Join，无降级
+// 时为 nil；nil 接收者安全——mock / provider 未注入即 nil，#378）。每个错误
+// 已按组件点名（如 "naming client: ..." / "config client: ..."），naming 与
+// config 两侧独立不连坐（#210）——聚合串里能看出具体哪一侧缺席。
+func (n *NNSClient) ProviderErr() error {
+	return n.providerStatus.Err()
 }
 
 // Init 初始化本地服务并加载依赖服务配置，同时监听本地服务及所有依赖服务的配置变更（支持热更新）。
 //
-// 配置监听注册失败会聚合进返回值（#211）：此前 WatchService 无返回值、失败
-// 仅 Warn，Init 返回 nil 而热更实际没挂上——启动「成功」却永远收不到配置
-// 变更，唯一线索是一条 Warn。现在 Init 逐个上抛（errors.Join 聚合，点名
-// 每个监听失败的服务），调用方可据此重试或降级启动。
+// 配置失败不再静默成功（#378）：
+//   - 本地服务配置拉取失败 / 配置 JSON 损坏：LocalServiceInit 聚合上抛
+//     （点名服务与阶段），Init 包装为 "init local service" 后返回错误——
+//     此前只 Warn 并返回 nil，服务以全默认超时/重试静默启动。软降级需求方
+//     用 WithLocalConfigOptional(true) 显式恢复旧行为；
+//   - 依赖服务配置失败：LoadDepService 的 errors.Join 聚合（既有行为）；
+//   - 配置监听注册失败会聚合进返回值（#211）：此前 WatchService 无返回值、
+//     失败仅 Warn，Init 返回 nil 而热更实际没挂上——启动「成功」却永远收不到
+//     配置变更，唯一线索是一条 Warn。现在 Init 逐个上抛（errors.Join 聚合，
+//     点名每个监听失败的服务），调用方可据此重试或降级启动。
+//
+// provider 装配期的降级（SDK 构造失败等）不在 Init 错误面里——那是构造期
+// 事件，经 Degraded()/ProviderErr() 查询（#378）。
 func (n *NNSClient) Init(ctx context.Context, serviceName string, depServices []string) error {
 	_, err := n.client.LocalServiceInit(ctx, serviceName)
 	if err != nil {
