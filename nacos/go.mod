@@ -14,7 +14,7 @@ go 1.26.0
 // 承接本模块的装配结果。
 require (
 	github.com/oekit/logx v0.16.0
-	github.com/oekit/nns v0.14.2
+	github.com/oekit/nns v0.15.0
 	github.com/oekit/registry/nacos v0.4.2
 	github.com/oekit/registry/nacosimpl v0.3.4
 )
