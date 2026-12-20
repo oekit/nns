@@ -4,6 +4,12 @@
 构造——独立成模块，nacos-sdk-go v2 及 alibaba 传递树隔离在此，nns 根仓回归
 零第三方依赖；先例 bootstrap/nacos、registry/nacos）。
 
+## [v0.3.0] — 2026-12-20
+
+- 跟随 nns v0.15.0 发版（release_train 嵌套 train）（nns#378）
+
+关联问题单：nns#378。
+
 ## [v0.2.1] — 2026-12-10
 
 - 跟随 nns v0.14.2 发版（release_train 嵌套 train）
