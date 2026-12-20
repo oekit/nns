@@ -131,16 +131,56 @@ type ElasticsearchAuth struct {
 // Route 服务路由规则定义。
 type Route []map[string]map[string]string
 
+// ConnectionConfig 超时项的缺省值（毫秒，#378 单源）。
+// 此前 NewServiceBasic 与 client.BindServiceBasic 双处硬编码同一组值，
+// 改任一处都要靠注释互指——常量收口到本包后，两处引用同一来源，杜绝漂移。
+const (
+	// DefaultConnTimeoutMS 是连接超时的缺省值（毫秒）。
+	DefaultConnTimeoutMS = 1000
+	// DefaultReadTimeoutMS 是读超时的缺省值（毫秒）。
+	DefaultReadTimeoutMS = 5000
+	// DefaultWriteTimeoutMS 是写超时的缺省值（毫秒）。
+	DefaultWriteTimeoutMS = 5000
+	// DefaultRetry 是构造期重试次数的缺省值（NewServiceBasic 落值；
+	// 字段级兜底不回填 Retry——0 是合法语义「不重试」）。
+	DefaultRetry = 3
+)
+
 // NewServiceBasic 创建带有默认值的 ServiceBasic 实例。
 func NewServiceBasic() *ServiceBasic {
 	return &ServiceBasic{
 		ConnectionConfig: ConnectionConfig{
-			ConnTimeout:  1000,
-			ReadTimeout:  5000,
-			WriteTimeout: 5000,
-			Retry:        3,
+			ConnTimeout:  DefaultConnTimeoutMS,
+			ReadTimeout:  DefaultReadTimeoutMS,
+			WriteTimeout: DefaultWriteTimeoutMS,
+			Retry:        DefaultRetry,
 			Lb:           LbRoundRobin,
 		},
+	}
+}
+
+// ApplyDefaultsIfZero 对未配置（<=0）的超时项回填缺省值（#378 零值兜底单源）：
+// ConnTimeout → DefaultConnTimeoutMS、ReadTimeout → DefaultReadTimeoutMS、
+// WriteTimeout → DefaultWriteTimeoutMS。显式配置的取值（含 1–49ms 的低延迟
+// 有意取值）原样保留。
+//
+// 刻意**不回填** Retry 与 Lb：
+//   - Retry=0 是合法语义（不重试）——回填会让「显式关闭重试」无法表达；
+//     负值无意义，由消费端钳 0（client.BindServiceBasic）；
+//   - Lb="" 在消费端（loadbalance.NewSelector）已回落 roundrobin，且「未配置」
+//     与「配置为 roundrobin」在运维语义上是两件事。
+//
+// 两者的「缺省值」（DefaultRetry / LbRoundRobin）只属构造期（NewServiceBasic
+// 落值），不属字段级零值兜底。
+func (b *ServiceBasic) ApplyDefaultsIfZero() {
+	if b.ConnTimeout <= 0 {
+		b.ConnTimeout = DefaultConnTimeoutMS
+	}
+	if b.ReadTimeout <= 0 {
+		b.ReadTimeout = DefaultReadTimeoutMS
+	}
+	if b.WriteTimeout <= 0 {
+		b.WriteTimeout = DefaultWriteTimeoutMS
 	}
 }
 
