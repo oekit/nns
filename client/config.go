@@ -12,6 +12,22 @@ import (
 )
 
 // LocalServiceInit 初始化本地服务，从 Nacos 配置中心拉取服务配置。
+//
+// 错误语义（#378，对齐同文件 LoadDepService 的聚合上抛口径与门面 GetService
+// 的 #77「不静默降级默认超时值」判例）：
+//   - **缺省严格**：配置拉取失败（GetConfig 错误）或配置 JSON 损坏
+//     （Unmarshal 失败）时，按 LoadDepService 同款口径包装后聚合上抛——
+//     此前只 Warn 并返回 nil error，NNSClient.Init 因此对配置失败返回成功，
+//     服务以全默认超时/重试静默启动（fail-fast 调用方无从感知）。
+//   - 显式开关 `WithLocalConfigOptional(true)` 恢复旧软降级（Warn + 默认值 +
+//     nil error），给本地联调「配不起配置中心也能跑」的场景留逃生口。
+//   - 未注入 ConfigStore（非 mock）：维持 Warn + 默认值 + nil——构造期声明的
+//     零依赖形态（与 WatchService 的 no-op nil 同源），构造期降级的可查询面
+//     见门面 ProviderErr/Degraded（#378 P2）。
+//   - Mock 模式：取 localServiceConfig（未配置则默认值），不报错。
+//
+// 无论错误与否，解析成功的字段与默认值兜底都照常绑定发布（LoadDepService
+// 「尽力而为 + 聚合上抛」同款）：错误可见、服务可用，降级与否由调用方决策。
 func (c *ServiceClient) LocalServiceInit(ctx context.Context, serviceName string) (*metadata.ServiceBasic, error) {
 	nnsLog.Info("initializing local service", "service", serviceName)
 
@@ -37,17 +53,26 @@ func (c *ServiceClient) LocalServiceInit(ctx context.Context, serviceName string
 	// 改为本地副本构建完再锁内一次性发布，与 WatchService 回调无竞争。
 	basic := metadata.NewServiceBasic()
 
+	var errs []error
 	if c.configStore != nil {
 		content, err := c.configStore.GetConfig(ctx, serviceName, c.configGroup)
 		switch {
 		case err != nil:
-			nnsLog.Warn("get service config failed, using default", "service", serviceName, logx.ErrKey, err)
+			if c.localConfigOptional {
+				nnsLog.Warn("get service config failed, using default", "service", serviceName, logx.ErrKey, err)
+			} else {
+				errs = append(errs, pkgerrors.Wrapf(err, "get config [%s]", serviceName))
+			}
 		case content != "":
 			if err := json.Unmarshal([]byte(content), basic); err != nil {
-				// 服务元数据（超时/重试/负载均衡调优项）解析失败只降级默认值，
-				// 不拖垮整个 NNS 初始化：dataId 与应用 YAML 配置撞车、或元数据
-				// 写坏时，服务发现整体不可用属于过重的惩罚。
-				nnsLog.Warn("unmarshal service config failed, using default", "service", serviceName, logx.ErrKey, err)
+				if c.localConfigOptional {
+					// 服务元数据（超时/重试/负载均衡调优项）解析失败只降级默认值，
+					// 不拖垮整个 NNS 初始化：dataId 与应用 YAML 配置撞车、或元数据
+					// 写坏时，服务发现整体不可用属于过重的惩罚。
+					nnsLog.Warn("unmarshal service config failed, using default", "service", serviceName, logx.ErrKey, err)
+				} else {
+					errs = append(errs, pkgerrors.Wrapf(err, "unmarshal config [%s]", serviceName))
+				}
 			}
 		}
 	} else {
@@ -65,7 +90,7 @@ func (c *ServiceClient) LocalServiceInit(ctx context.Context, serviceName string
 	// 此前这里塞了 *ServiceBasic 结构体指针，结构化管道按 service 字段
 	// 聚类/索引时读到一个 JSON 对象而非字符串，无法按服务名归档（#213）。
 	nnsLog.Info("local service initialized", "service", serviceName)
-	return basic, nil
+	return basic, errors.Join(errs...)
 }
 
 // LoadDepService 加载依赖服务的配置信息。

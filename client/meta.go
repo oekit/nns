@@ -18,9 +18,11 @@ var ErrConfigStoreUnavailable = errors.New("nns: config store not available")
 // BindServiceBasic 解析服务全名并设置服务基本配置的默认值。
 //
 // 只对**未配置**（<=0）的超时回填默认值（ConnTimeout 1000ms / ReadTimeout
-// 5000ms / WriteTimeout 5000ms）；显式配置的取值原样保留——1–49ms 的低延迟
-// 超时不再被改写成默认值（#127：此前 <50 一律静默钳成 1000/5000ms，20ms
-// 的配置被吞 50 倍且零日志），仅打 Warn 防呆、不改写。
+// 5000ms / WriteTimeout 5000ms，缺省值与回填逻辑单源到
+// metadata.ServiceBasic.ApplyDefaultsIfZero——#378，此前本函数硬编码
+// 1000/5000/5000 与 NewServiceBasic 双处维护）；显式配置的取值原样保留
+// ——1–49ms 的低延迟超时不再被改写成默认值（#127：此前 <50 一律静默钳成
+// 1000/5000ms，20ms 的配置被吞 50 倍且零日志），仅打 Warn 防呆、不改写。
 //
 // Retry：负值钳 0（负重试无意义；这是仅存的改写，必留日志）；>15 原样保留
 // 并 Warn——不再静默钳 15（#127）。
@@ -34,20 +36,24 @@ func (c *ServiceClient) BindServiceBasic(serviceName string, basic *metadata.Ser
 		basic.ServiceName = *serviceInfo
 	}
 
-	bindTimeout := func(field string, v *int, def int) {
+	// 零值回填单源走 metadata.ApplyDefaultsIfZero（#378）：快照回填前值，
+	// 保留既有日志语义——回填 Debug、显式低值 Warn（#127）。回填是唯一改写
+	// 点，回填后与快照不等即发生了回填。
+	before := basic.ConnectionConfig
+	basic.ApplyDefaultsIfZero()
+	bindTimeout := func(field string, was, now int) {
 		switch {
-		case *v <= 0:
+		case now != was:
 			nnsLog.Debug("timeout not configured, backfilled to default",
-				"service", serviceName, "field", field, "default", def)
-			*v = def
-		case *v < 50:
+				"service", serviceName, "field", field, "default", now)
+		case now < 50:
 			nnsLog.Warn("suspiciously low timeout kept as-is (not rewritten)",
-				"service", serviceName, "field", field, "value", *v)
+				"service", serviceName, "field", field, "value", now)
 		}
 	}
-	bindTimeout("conn_timeout", &basic.ConnTimeout, 1000)
-	bindTimeout("read_timeout", &basic.ReadTimeout, 5000)
-	bindTimeout("write_timeout", &basic.WriteTimeout, 5000)
+	bindTimeout("conn_timeout", before.ConnTimeout, basic.ConnTimeout)
+	bindTimeout("read_timeout", before.ReadTimeout, basic.ReadTimeout)
+	bindTimeout("write_timeout", before.WriteTimeout, basic.WriteTimeout)
 
 	switch {
 	case basic.Retry < 0:
