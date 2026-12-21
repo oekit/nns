@@ -41,13 +41,12 @@ type NNSClient struct {
 type NNSOption func(*clientOptions)
 
 type clientOptions struct {
-	cacheExpiry         time.Duration
-	mockMode            bool
-	staticInstances     map[string][]registry.Instance
-	staticFallbackOnly  map[string]bool
-	fallbackOrder       client.FallbackOrder
-	localServiceConfig  map[string]*metadata.ServiceBasic
-	localConfigOptional bool
+	cacheExpiry        time.Duration
+	mockMode           bool
+	staticInstances    map[string][]registry.Instance
+	staticFallbackOnly map[string]bool
+	fallbackOrder      client.FallbackOrder
+	localServiceConfig map[string]*metadata.ServiceBasic
 }
 
 // WithCacheExpiry 设置实例缓存的过期时间。
@@ -58,17 +57,6 @@ func WithCacheExpiry(d time.Duration) NNSOption {
 // WithMockMode 设置是否启用 Mock 模式，Mock 模式下不连接 Nacos。
 func WithMockMode(enabled bool) NNSOption {
 	return func(o *clientOptions) { o.mockMode = enabled }
-}
-
-// WithLocalConfigOptional 设置本地服务配置（Init 的 LocalServiceInit 段）的
-// 配置失败降级开关（#378）。
-//
-//   - false（缺省，严格）：配置拉取失败 / 配置 JSON 损坏时 Init 聚合上抛
-//     错误（点名服务与阶段）——不再「配置失败也返回成功」；
-//   - true（软降级）：失败只 Warn 并回落默认超时/重试，Init 照常返回 nil
-//     ——本地联调「配不起配置中心也能跑」的显式逃生口。
-func WithLocalConfigOptional(enabled bool) NNSOption {
-	return func(o *clientOptions) { o.localConfigOptional = enabled }
 }
 
 // addStaticOpt 是门面静态实例 option（WithStaticInstance / WithStaticFallback）
@@ -229,7 +217,6 @@ func NewWithProvider(opts []NNSOption, provider ProviderFunc) *NNSClient {
 		client.WithCacheExpiry(o.cacheExpiry),
 		client.WithMockMode(o.mockMode),
 		client.WithFallbackOrder(o.fallbackOrder),
-		client.WithLocalConfigOptional(o.localConfigOptional),
 	)
 
 	for svc, instances := range o.staticInstances {
@@ -285,8 +272,7 @@ func (n *NNSClient) ProviderErr() error {
 // 配置失败不再静默成功（#378）：
 //   - 本地服务配置拉取失败 / 配置 JSON 损坏：LocalServiceInit 聚合上抛
 //     （点名服务与阶段），Init 包装为 "init local service" 后返回错误——
-//     此前只 Warn 并返回 nil，服务以全默认超时/重试静默启动。软降级需求方
-//     用 WithLocalConfigOptional(true) 显式恢复旧行为；
+//     此前只 Warn 并返回 nil，服务以全默认超时/重试静默启动；
 //   - 依赖服务配置失败：LoadDepService 的 errors.Join 聚合（既有行为）；
 //   - 配置监听注册失败会聚合进返回值（#211）：此前 WatchService 无返回值、
 //     失败仅 Warn，Init 返回 nil 而热更实际没挂上——启动「成功」却永远收不到

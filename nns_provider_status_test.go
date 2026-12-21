@@ -135,21 +135,3 @@ func TestInit_ConfigFailurePropagates(t *testing.T) {
 		}
 	}
 }
-
-// TestInit_ConfigFailure_OptionalDegrades 回归（#378 P1）：门面
-// WithLocalConfigOptional(true) 透传到 client 层——配置拉取失败恢复软降级
-// （Warn + 默认值 + nil error），Init 照常成功（同 store 的 ListenConfig 正常，
-// 监听段不引入额外错误）。
-func TestInit_ConfigFailure_OptionalDegrades(t *testing.T) {
-	c := NewWithProvider([]NNSOption{WithLocalConfigOptional(true)},
-		func(clientOpts []client.ClientOption, mockMode bool) ([]client.ClientOption, []func() error, *ProviderStatus) {
-			return append(clientOpts, client.WithConfigStore(&getFailStore{ConfigStore: registrymocks.NewConfigStore()})), nil, nil
-		})
-
-	if err := c.Init(context.Background(), "local-svc", nil); err != nil {
-		t.Fatalf("optional mode must degrade to defaults on config failure, got: %v", err)
-	}
-	if basic := c.ServiceClient().GetServiceBasic("local-svc"); basic.ConnTimeout != 1000 {
-		t.Fatalf("optional mode must bind default config, got ConnTimeout %d", basic.ConnTimeout)
-	}
-}

@@ -68,7 +68,6 @@
 //   - WithStaticFallback: 静态兜底实例（注册中心优先，注册中心无果时参与）
 //   - WithFallbackOrder: 全局降级序（默认 client.FallbackStaticFirst）
 //   - WithLocalServiceConfig: 本地服务配置（不从 Nacos 获取）
-//   - WithLocalConfigOptional: Init 配置失败软降级开关（缺省严格上抛，#378）
 //
 // # 多端点服务
 //
