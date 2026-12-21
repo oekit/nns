@@ -145,10 +145,6 @@ type ServiceClient struct {
 	mockMode bool
 	// 本地服务配置 - 不从 Nacos 获取
 	localServiceConfig map[string]*metadata.ServiceBasic
-	// localConfigOptional 是 LocalServiceInit 的降级开关（#378）：false（缺省）
-	// = 严格，配置拉取/解析失败聚合上抛；true = 软降级（Warn + 默认值 +
-	// nil error）。构造期写入，运行期只读。
-	localConfigOptional bool
 }
 
 // ClientOption ServiceClient 的配置选项函数类型。
@@ -199,18 +195,6 @@ func WithLocalServiceConfig(serviceName string, basic *metadata.ServiceBasic) Cl
 		}
 		c.localServiceConfig[serviceName] = basic
 	}
-}
-
-// WithLocalConfigOptional 设置 LocalServiceInit 的配置失败降级开关（#378）。
-//
-//   - enabled=false（缺省，严格）：配置拉取失败 / 配置 JSON 损坏时
-//     LocalServiceInit 聚合上抛错误（点名服务与阶段）；
-//   - enabled=true（软降级）：失败只 Warn 并回落默认值，返回 nil error——
-//     本地联调「配不起配置中心也能跑」的显式逃生口。
-//
-// 与 MockMode 无关：mock 路径本就不触配置中心。
-func WithLocalConfigOptional(enabled bool) ClientOption {
-	return func(c *ServiceClient) { c.localConfigOptional = enabled }
 }
 
 // WithRegistrar 注入自定义的服务注册器（用于测试或替换 provider）。

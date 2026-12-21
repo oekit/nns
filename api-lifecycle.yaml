@@ -50,12 +50,12 @@ packages:
   # ── Stable（3 个）：有真实生产下游 + 判据面已定型 ──
   - pkg: .
     level: Stable
-    since: v0.14.1
-    reason: NNS 服务治理门面根包（NNSClient/NNSOption + NewWithProvider + Init/RegisterAs/DeregisterAs/Subscribe/Close），v0.4.0 随包提升至模块根。实测消费方 4 个仓：生产 1 仓 1 个 import 文件（bootstrap/nacos 的 newNNSClient 缝）+ 测试 4 仓 6 个测试 import 文件（bootstrap 3、hertz 1、kitex 1、nns-endpoint 1）。根包的已公告 breaking 均已收口：v0.11.0 Close 双入口归一为 Close(ctx) error（#279）、v0.12.0 nns.New 迁入嵌套模块 nacos（#289，迁移一行改 import）、v0.14.0 ProviderFunc 升格错误通道 []func() → []func() error（#321，与 nacos/v0.2.0 同 train，闭包补 nil 适配）；按「最后 breaking v0.14.0 的下一发布版」口径 since 记 v0.14.1（当前最新发布版）。v0.14.1 仅 registry 薄委托重构，根包导出面零变化 ⇒ 判据面已定型，有真实生产下游，定 Stable。
+    since: v0.16.0
+    reason: NNS 服务治理门面根包（NNSClient/NNSOption + NewWithProvider + Init/RegisterAs/DeregisterAs/Subscribe/Close），v0.4.0 随包提升至模块根。实测消费方 4 个仓：生产 1 仓 1 个 import 文件（bootstrap/nacos 的 newNNSClient 缝）+ 测试 4 仓 6 个测试 import 文件（bootstrap 3、hertz 1、kitex 1、nns-endpoint 1）。根包已公告 breaking：v0.11.0 Close 双入口归一为 Close(ctx) error（#279）、v0.12.0 nns.New 迁入嵌套模块 nacos（#289，迁移一行改 import）、v0.14.0 ProviderFunc 升格错误通道 []func() → []func() error（#321，与 nacos/v0.2.0 同 train，闭包补 nil 适配）、v0.16.0 删 WithLocalConfigOptional 兼容选项（Init 配置失败严格上抛成为唯一路径）。since 记本波目标发布版本 v0.16.0；有真实生产下游，定 Stable。
   - pkg: client
     level: Stable
-    since: v0.12.0
-    reason: NNS 治理核心（ServiceClient + 多级降级链：短路静态/mock/新鲜缓存/singleflight Discover/stale 缓存/兜底静态，Provider 注入不耦合 SDK）。实测消费方 3 个仓：生产 3 仓 7 个 import 文件 + 测试 3 仓 12 个测试 import 文件（hertz 2+1、kitex 2+4、nns-endpoint 3+7）——hertz/kitex 适配层与 nns-endpoint 的默认发现/配置路径。已公告 breaking 密集但早已收口：v0.5.9 Register/Deregister 幂等 no-op（#66）、v0.8.0 OnConfigChange 增返回句柄（#157）、v0.9.0 删 GetRegistrar 双访问器（#146 终局）、v0.11.0 Close/CloseWithContext 双入口归一为 Close(ctx) error + 删零返回点哨兵 ErrRegistrarUnavailable（#279/#277）；按「最后 breaking v0.11.0 的下一发布版」口径 since 记 v0.12.0。v0.12.0 之后仅 additive/未标 BREAKING 的收敛（v0.14.0 的 #321 在本包只新增未导出 closeBudget helper，Close 错误终态回放属行为向契约收敛）⇒ 判据面已定型，定 Stable。
+    since: v0.16.0
+    reason: NNS 治理核心（ServiceClient + 多级降级链：短路静态/mock/新鲜缓存/singleflight Discover/stale 缓存/兜底静态，Provider 注入不耦合 SDK）。实测消费方 3 个仓：生产 3 仓 7 个 import 文件 + 测试 3 仓 12 个测试 import 文件（hertz 2+1、kitex 2+4、nns-endpoint 3+7）——hertz/kitex 适配层与 nns-endpoint 的默认发现/配置路径。已公告 breaking：v0.5.9 Register/Deregister 幂等 no-op（#66）、v0.8.0 OnConfigChange 增返回句柄（#157）、v0.9.0 删 GetRegistrar 双访问器（#146 终局）、v0.11.0 Close/CloseWithContext 双入口归一为 Close(ctx) error + 删零返回点哨兵 ErrRegistrarUnavailable（#279/#277）、v0.16.0 删 WithLocalConfigOptional 选项与软降级分支（LocalServiceInit 配置失败严格聚合上抛唯一路径）。since 记本波目标发布版本 v0.16.0；有真实生产下游，定 Stable。
   - pkg: registry
     level: Stable
     since: v0.14.1

@@ -15,12 +15,10 @@ import (
 //
 // 错误语义（#378，对齐同文件 LoadDepService 的聚合上抛口径与门面 GetService
 // 的 #77「不静默降级默认超时值」判例）：
-//   - **缺省严格**：配置拉取失败（GetConfig 错误）或配置 JSON 损坏
+//   - **严格**：配置拉取失败（GetConfig 错误）或配置 JSON 损坏
 //     （Unmarshal 失败）时，按 LoadDepService 同款口径包装后聚合上抛——
 //     此前只 Warn 并返回 nil error，NNSClient.Init 因此对配置失败返回成功，
 //     服务以全默认超时/重试静默启动（fail-fast 调用方无从感知）。
-//   - 显式开关 `WithLocalConfigOptional(true)` 恢复旧软降级（Warn + 默认值 +
-//     nil error），给本地联调「配不起配置中心也能跑」的场景留逃生口。
 //   - 未注入 ConfigStore（非 mock）：维持 Warn + 默认值 + nil——构造期声明的
 //     零依赖形态（与 WatchService 的 no-op nil 同源），构造期降级的可查询面
 //     见门面 ProviderErr/Degraded（#378 P2）。
@@ -58,21 +56,10 @@ func (c *ServiceClient) LocalServiceInit(ctx context.Context, serviceName string
 		content, err := c.configStore.GetConfig(ctx, serviceName, c.configGroup)
 		switch {
 		case err != nil:
-			if c.localConfigOptional {
-				nnsLog.Warn("get service config failed, using default", "service", serviceName, logx.ErrKey, err)
-			} else {
-				errs = append(errs, pkgerrors.Wrapf(err, "get config [%s]", serviceName))
-			}
+			errs = append(errs, pkgerrors.Wrapf(err, "get config [%s]", serviceName))
 		case content != "":
 			if err := json.Unmarshal([]byte(content), basic); err != nil {
-				if c.localConfigOptional {
-					// 服务元数据（超时/重试/负载均衡调优项）解析失败只降级默认值，
-					// 不拖垮整个 NNS 初始化：dataId 与应用 YAML 配置撞车、或元数据
-					// 写坏时，服务发现整体不可用属于过重的惩罚。
-					nnsLog.Warn("unmarshal service config failed, using default", "service", serviceName, logx.ErrKey, err)
-				} else {
-					errs = append(errs, pkgerrors.Wrapf(err, "unmarshal config [%s]", serviceName))
-				}
+				errs = append(errs, pkgerrors.Wrapf(err, "unmarshal config [%s]", serviceName))
 			}
 		}
 	} else {

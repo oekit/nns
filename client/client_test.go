@@ -307,8 +307,8 @@ func TestLocalServiceInit_FromConfigStore(t *testing.T) {
 	}
 }
 
-// TestLocalServiceInit_ConfigStoreError_Propagates 回归（#378 P1）：缺省严格
-// 口径下，配置拉取失败必须聚合上抛且点名服务与阶段——此前只 Warn 并返回
+// TestLocalServiceInit_ConfigStoreError_Propagates 回归（#378 P1）：严格口径
+// 下，配置拉取失败必须聚合上抛且点名服务与阶段——此前只 Warn 并返回
 // nil error，NNSClient.Init 因此对配置失败返回成功，服务以全默认超时/重试
 // 静默启动（对齐 LoadDepService 的聚合上抛口径与 GetService 的 #77 判例）。
 // 默认值兜底仍照常绑定发布（尽力而为 + 上抛）。
@@ -346,23 +346,6 @@ func TestLocalServiceInit_UnmarshalCorrupt_Propagates(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "unmarshal config [svc-bad]") {
 		t.Fatalf("aggregated error must name unmarshal stage and service, got: %v", err)
-	}
-}
-
-// TestLocalServiceInit_ConfigStoreError_Optional 回归（#378 P1）：显式
-// WithLocalConfigOptional(true) 恢复软降级——失败只 Warn，返回默认值与 nil
-// error（本地联调「配不起配置中心也能跑」的逃生口）。
-func TestLocalServiceInit_ConfigStoreError_Optional(t *testing.T) {
-	store := registrymocks.NewConfigStore()
-	store.Err = errors.New("nacos down")
-	c := newTestClient(t, WithConfigStore(store), WithLocalConfigOptional(true))
-
-	basic, err := c.LocalServiceInit(context.Background(), "svc-opt")
-	if err != nil {
-		t.Fatalf("optional mode must degrade to defaults, got error: %v", err)
-	}
-	if basic.ConnTimeout != 1000 {
-		t.Errorf("expected default ConnTimeout 1000, got %d", basic.ConnTimeout)
 	}
 }
 

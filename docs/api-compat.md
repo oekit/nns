@@ -26,8 +26,8 @@
 
 | 模块 | 包 | 级别 | since | 说明 |
 |---|---|---|---|---|
-| 根模块 | `.` | Stable | v0.14.1 | NNS 治理门面（NNSClient/NewWithProvider/RegisterAs/Subscribe；bootstrap 生产接线 + 4 仓测试消费） |
-| 根模块 | `client` | Stable | v0.12.0 | 治理核心 ServiceClient（多级降级链 + Provider 注入；hertz/kitex/nns-endpoint 生产消费） |
+| 根模块 | `.` | Stable | v0.16.0 | NNS 治理门面（NNSClient/NewWithProvider/RegisterAs/Subscribe；v0.16.0 删 WithLocalConfigOptional） |
+| 根模块 | `client` | Stable | v0.16.0 | 治理核心 ServiceClient（多级降级链 + Provider 注入；v0.16.0 删 WithLocalConfigOptional 与软降级分支） |
 | 根模块 | `metadata` | Experimental | v0.8.0 | 元数据类型与常量（仅 nns-endpoint 测试消费，生产消费方为零） |
 | 根模块 | `registry` | Stable | v0.14.1 | 服务（反）注册胶水单源（RegisterCore/NewServiceClientCore；hertz/kitex 直连薄壳生产消费） |
 | nacos | `.` | Stable | v0.3.0 | Nacos 默认装配构造（bootstrap 生产接线；预填发版回改，见下文 since 口径） |
@@ -70,18 +70,17 @@ HEAD 源码里 `github.com/oekit/nns` 及其子包的 import（生产 import 与
 自用，不计外部下游。
 
 - **根包 `.`**：4 个仓——生产 1 个 import 文件 + 测试 6 个（bootstrap 1+3、
-  hertz 0+1、kitex 0+1、nns-endpoint 0+1）。已公告 breaking 收口于 v0.14.0
-  （ProviderFunc 升格 `[]func() error`，#321，与 nacos/v0.2.0 同 train；
-  更早的 v0.11.0 Close 归一、v0.12.0 nns.New 迁入嵌套模块均已公告迁移）；
-  v0.14.1 仅 registry 薄委托重构，根包导出面零变化 ⇒ Stable，承诺自
-  v0.14.1（最后 breaking v0.14.0 的下一发布版）起。
+  hertz 0+1、kitex 0+1、nns-endpoint 0+1）。已公告 breaking：v0.11.0 Close
+  归一、v0.12.0 nns.New 迁入嵌套模块、v0.14.0 ProviderFunc 升格
+  `[]func() error`（#321，与 nacos/v0.2.0 同 train）、v0.16.0 删
+  `WithLocalConfigOptional` 兼容选项（Init 配置失败严格上抛成为唯一路径）
+  ⇒ Stable，承诺自本波目标发布版本 **v0.16.0** 起。
 - **client**：3 个仓——生产 7 个 import 文件 + 测试 12 个（hertz 2+1、
-  kitex 2+4、nns-endpoint 3+7）。已公告 breaking 收口于 v0.11.0
-  （Close/CloseWithContext 双入口归一为 Close(ctx) error + 删零返回点哨兵
-  ErrRegistrarUnavailable，#279/#277；更早的 v0.5.9/v0.8.0/v0.9.0 均已公告），
-  此后仅 additive/未标 BREAKING 的收敛（v0.14.0 的 #321 在本包只新增未导出
-  closeBudget helper）⇒ Stable，承诺自 v0.12.0（最后 breaking v0.11.0 的
-  下一发布版）起。
+  kitex 2+4、nns-endpoint 3+7）。已公告 breaking：v0.5.9/v0.8.0/v0.9.0、
+  v0.11.0 Close/CloseWithContext 归一为 Close(ctx) error + 删零返回点哨兵
+  ErrRegistrarUnavailable（#279/#277）、v0.16.0 删 `WithLocalConfigOptional`
+  选项与软降级分支（LocalServiceInit 配置失败严格聚合上抛唯一路径）⇒
+  Stable，承诺自本波目标发布版本 **v0.16.0** 起。
 - **metadata**：生产消费方 0 个仓（唯一消费面是 nns-endpoint 的 4 个测试
   import 文件）；v0.7.0 删零引用导出成员（#139）⇒ 按口径书「生产消费方为
   零的包默认标 Experimental」，承诺起点记最后 breaking v0.7.0 的下一发布版

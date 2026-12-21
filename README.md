@@ -47,6 +47,9 @@ defer c.Close(context.Background()) // 终结化：注销订阅 + 关闭 SDK 连
 - `Close` 是**终结操作**：默认路径下 SDK gRPC 连接已关闭，复用需重新 `New`
 - `ServiceClient()` 是逃生口：暴露底层客户端给适配器与端点工厂
 - bootstrap 集成：`RunWithLifecycle(app, "svc", port, opts...)` 自动注册/注销
+- `Init` 配置失败严格上抛：本地服务配置拉取失败或 JSON 损坏即返回错误
+  （旧 `WithLocalConfigOptional` 软降级逃生口已删除）；未注入 ConfigStore 的
+  零依赖形态仍 Warn + 默认值降级
 
 ## 多端点服务：一次连接注册多个名字
 
