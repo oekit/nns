@@ -1,3 +1,7 @@
+## [v0.16.0] — 2026-12-22
+
+- BREAKING: 删除 WithLocalConfigOptional 兼容开关与配置软降级分支（LocalServiceInit 严格模式唯一）；client buildInstance 适配 core v0.24.0 GetPodIP (string, error)（失败上抛，不再依赖 127.0.0.1 回退）
+
 ## [nacos/v0.3.0] — 2026-12-20
 
 - BREAKING(registry): ProviderFunc 契约升格第三返回值 *ProviderStatus（全矩阵实现方仅 nns/nacos，同 PR 迁移；声明对齐 v0.14.0 #321 同款先例）；feat: 门面新增 Degraded()/ProviderErr() 降级可查询面（照 registry/nacos ConfigSource.Err() 先例，appendNacosDefaults 六个降级点 Record 点名组件，#210 不连坐不变）；fix(client): LocalServiceInit 配置拉取失败/JSON 损坏 errors.Join 上抛（此前 Warn 恒 nil——服务以全默认超时静默启动，对齐 LoadDepService 同类口径与门面 #77 不静默降级判例）；软降级保留为显式开关 WithLocalConfigOptional（缺省 false=严格；未注入 ConfigStore 的零依赖形态维持 Warn+默认值+nil 文档承诺面）；feat(metadata): ServiceBasic.ApplyDefaultsIfZero() 零值兜底单源（DefaultConnTimeoutMS/DefaultReadTimeoutMS/DefaultWriteTimeoutMS/DefaultRetry 常量；只回填超时三项，Retry=0 合法不回填），BindServiceBasic 改调（nns#378）
