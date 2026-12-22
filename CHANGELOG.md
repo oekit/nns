@@ -1,3 +1,7 @@
+## [v0.17.0] — 2026-12-22
+
+- BREAKING(client): 删除零消费本地元数据 API GetLocalColor/SetLocalServiceMeta/GetLocalRegion（及内部 localServiceMeta；灰度路由未实现）
+
 ## [v0.16.0] — 2026-12-22
 
 - BREAKING: 删除 WithLocalConfigOptional 兼容开关与配置软降级分支（LocalServiceInit 严格模式唯一）；client buildInstance 适配 core v0.24.0 GetPodIP (string, error)（失败上抛，不再依赖 127.0.0.1 回退）
