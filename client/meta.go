@@ -92,32 +92,32 @@ func cloneServiceBasic(src *metadata.ServiceBasic) *metadata.ServiceBasic {
 		return nil
 	}
 	dst := *src
-	if src.ACLConfig.AclRule != nil {
-		dst.ACLConfig.AclRule = make(map[string]map[string]int, len(src.ACLConfig.AclRule))
-		for k, inner := range src.ACLConfig.AclRule {
+	if src.AclRule != nil {
+		dst.AclRule = make(map[string]map[string]int, len(src.AclRule))
+		for k, inner := range src.AclRule {
 			if inner == nil {
-				dst.ACLConfig.AclRule[k] = nil
+				dst.AclRule[k] = nil
 				continue
 			}
 			cp := make(map[string]int, len(inner))
 			for ik, iv := range inner {
 				cp[ik] = iv
 			}
-			dst.ACLConfig.AclRule[k] = cp
+			dst.AclRule[k] = cp
 		}
 	}
-	if src.ACLConfig.AclRulePattern != nil {
-		dst.ACLConfig.AclRulePattern = make(map[*regexp.Regexp]map[string]int, len(src.ACLConfig.AclRulePattern))
-		for k, inner := range src.ACLConfig.AclRulePattern {
+	if src.AclRulePattern != nil {
+		dst.AclRulePattern = make(map[*regexp.Regexp]map[string]int, len(src.AclRulePattern))
+		for k, inner := range src.AclRulePattern {
 			if inner == nil {
-				dst.ACLConfig.AclRulePattern[k] = nil
+				dst.AclRulePattern[k] = nil
 				continue
 			}
 			cp := make(map[string]int, len(inner))
 			for ik, iv := range inner {
 				cp[ik] = iv
 			}
-			dst.ACLConfig.AclRulePattern[k] = cp
+			dst.AclRulePattern[k] = cp
 		}
 	}
 	if src.Route != nil {

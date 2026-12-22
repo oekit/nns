@@ -26,7 +26,7 @@ func TestLocalServiceInit_MockConfigDeepCopy(t *testing.T) {
 	// 修改调用方入参：不得影响内部配置表/后续初始化结果
 	cfg.ConnTimeout = 1
 	cfg.TimeoutRetryCfg[0].Timeout = 999
-	cfg.ACLConfig.AclRule["r"]["k"] = 99
+	cfg.AclRule["r"]["k"] = 99
 	cfg.Extra.(map[string]any)["nested"].(map[string]any)["k"] = "mutated"
 	cfg.Endpoints.([]string)[0] = "mutated"
 
@@ -40,7 +40,7 @@ func TestLocalServiceInit_MockConfigDeepCopy(t *testing.T) {
 	if len(basic.TimeoutRetryCfg) != 1 || basic.TimeoutRetryCfg[0].Timeout != 111 {
 		t.Fatalf("TimeoutRetryCfg mutated via input alias: %+v", basic.TimeoutRetryCfg)
 	}
-	if got := basic.ACLConfig.AclRule["r"]["k"]; got != 1 {
+	if got := basic.AclRule["r"]["k"]; got != 1 {
 		t.Fatalf("ACL rule mutated via input alias: got %d, want 1", got)
 	}
 	if got := basic.Extra.(map[string]any)["nested"].(map[string]any)["k"]; got != "v" {
