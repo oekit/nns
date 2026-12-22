@@ -1,3 +1,9 @@
+## [v0.18.0] — 2026-12-23
+
+- fix: Deregister 在服务名校验前处理空 registrar 返回 nil，与 Register 对称
+fix: Close 快照/等待反向 Unwatch/Unsubscribe 在途操作，onFailure 关闭后不复活标记
+fix: LocalServiceInit 返回浅拷贝快照，mock 路径补齐 BindServiceBasic 默认值
+
 ## [v0.17.0] — 2026-12-22
 
 - BREAKING(client): 删除零消费本地元数据 API GetLocalColor/SetLocalServiceMeta/GetLocalRegion（及内部 localServiceMeta；灰度路由未实现）
