@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"reflect"
+	"regexp"
 
 	"github.com/oekit/logx"
 	"github.com/oekit/nns/metadata"
@@ -78,13 +80,168 @@ func defaultBasicWithServiceName(serviceName string) metadata.ServiceBasic {
 	return *metadata.NewServiceBasic()
 }
 
-// localServiceConfigOrDefault 取构造期注入的本地服务配置（Mock 模式用）；
-// 未配置返回默认值。
-func (c *ServiceClient) localServiceConfigOrDefault(serviceName string) metadata.ServiceBasic {
-	if basic, ok := c.localServiceConfig[serviceName]; ok {
-		return *basic
+// cloneServiceBasic 深拷贝 ServiceBasic 的可变嵌套字段（Slice/Map/指针），
+// 用于把调用方注入的本地配置与内部状态隔离（#378 后续）：单纯结构体赋值
+// 仍会让 TimeoutRetryCfg/ACLRule/Route 等与调用方共享，构造期写穿或并发
+// 修改会污染内部配置。Extra/Endpoints 为 any 开放字段，按既有快照契约由
+// 调用方保持只读。事实上 Extra/Endpoints 常见为 JSON 解码的 map/slice，
+// 这里用受限反射深拷贝容器/指针（struct/func/channel 等不可克隆类型保持
+// 浅共享，调用方仍应按只读契约使用）。
+func cloneServiceBasic(src *metadata.ServiceBasic) *metadata.ServiceBasic {
+	if src == nil {
+		return nil
 	}
-	return *metadata.NewServiceBasic()
+	dst := *src
+	if src.AclRule != nil {
+		dst.AclRule = make(map[string]map[string]int, len(src.AclRule))
+		for k, inner := range src.AclRule {
+			if inner == nil {
+				dst.AclRule[k] = nil
+				continue
+			}
+			cp := make(map[string]int, len(inner))
+			for ik, iv := range inner {
+				cp[ik] = iv
+			}
+			dst.AclRule[k] = cp
+		}
+	}
+	if src.AclRulePattern != nil {
+		dst.AclRulePattern = make(map[*regexp.Regexp]map[string]int, len(src.AclRulePattern))
+		for k, inner := range src.AclRulePattern {
+			if inner == nil {
+				dst.AclRulePattern[k] = nil
+				continue
+			}
+			cp := make(map[string]int, len(inner))
+			for ik, iv := range inner {
+				cp[ik] = iv
+			}
+			dst.AclRulePattern[k] = cp
+		}
+	}
+	if src.Route != nil {
+		dst.Route = make(metadata.Route, len(src.Route))
+		for i, m := range src.Route {
+			if m == nil {
+				continue
+			}
+			cp := make(map[string]map[string]string, len(m))
+			for k, inner := range m {
+				if inner == nil {
+					cp[k] = nil
+					continue
+				}
+				icp := make(map[string]string, len(inner))
+				for ik, iv := range inner {
+					icp[ik] = iv
+				}
+				cp[k] = icp
+			}
+			dst.Route[i] = cp
+		}
+	}
+	if src.TimeoutRetryCfg != nil {
+		dst.TimeoutRetryCfg = make([]*metadata.TimeoutRetry, len(src.TimeoutRetryCfg))
+		for i, tr := range src.TimeoutRetryCfg {
+			if tr == nil {
+				continue
+			}
+			cp := *tr
+			dst.TimeoutRetryCfg[i] = &cp
+		}
+	}
+	dst.Extra = cloneAnyValue(src.Extra)
+	dst.Endpoints = cloneAnyValue(src.Endpoints)
+	return &dst
+}
+
+// cloneAnyValue 深拷贝 any 字段中的常见容器：map/slice/array/interface/
+// pointer 递归复制；nil 返回 nil；struct/func/channel 等不可安全克隆的
+// 类型原样返回（调用方只读契约）。
+func cloneAnyValue(v any) any {
+	if v == nil {
+		return nil
+	}
+	return cloneReflectValue(reflect.ValueOf(v)).Interface()
+}
+
+func cloneReflectValue(v reflect.Value) reflect.Value {
+	if !v.IsValid() {
+		return v
+	}
+	switch v.Kind() {
+	case reflect.Interface:
+		if v.IsNil() {
+			return v
+		}
+		inner := cloneReflectValue(v.Elem())
+		if !inner.IsValid() {
+			return v
+		}
+		out := reflect.New(v.Type()).Elem()
+		out.Set(inner) // 具体类型实现该接口，AssignableTo(interface) 恒真
+		return out
+	case reflect.Map:
+		if v.IsNil() {
+			return v
+		}
+		out := reflect.MakeMapWithSize(v.Type(), v.Len())
+		iter := v.MapRange()
+		for iter.Next() {
+			out.SetMapIndex(iter.Key(), cloneReflectValue(iter.Value()))
+		}
+		return out
+	case reflect.Slice:
+		if v.IsNil() {
+			return v
+		}
+		out := reflect.MakeSlice(v.Type(), v.Len(), v.Len())
+		for i := 0; i < v.Len(); i++ {
+			out.Index(i).Set(cloneReflectValue(v.Index(i)))
+		}
+		return out
+	case reflect.Array:
+		out := reflect.New(v.Type()).Elem()
+		for i := 0; i < v.Len(); i++ {
+			out.Index(i).Set(cloneReflectValue(v.Index(i)))
+		}
+		return out
+	case reflect.Pointer:
+		if v.IsNil() {
+			return v
+		}
+		out := reflect.New(v.Type().Elem())
+		out.Elem().Set(cloneReflectValue(v.Elem()))
+		return out
+	default:
+		return v
+	}
+}
+
+// snapshotServiceBasic 返回内部配置的浅拷贝快照（#154 同一口径）：顶层
+// 字段写回不污染内部状态；嵌套可变字段由调用方按只读契约使用。
+func snapshotServiceBasic(src *metadata.ServiceBasic) *metadata.ServiceBasic {
+	if src == nil {
+		return nil
+	}
+	cp := *src
+	return &cp
+}
+
+// localServiceConfigOrDefault 取构造期注入的本地服务配置（Mock 模式用）；
+// 未配置返回默认值。先深拷贝再 BindServiceBasic（与 LocalServiceInit /
+// 非 mock 路径同一口径），避免改写调用方注入的原对象并把缺省超时/服务名
+// 维度补齐——mock 与非 mock 查询的默认值因此一致。
+func (c *ServiceClient) localServiceConfigOrDefault(serviceName string) metadata.ServiceBasic {
+	var basic *metadata.ServiceBasic
+	if configured, ok := c.localServiceConfig[serviceName]; ok && configured != nil {
+		basic = cloneServiceBasic(configured)
+	} else {
+		basic = metadata.NewServiceBasic()
+	}
+	c.BindServiceBasic(serviceName, basic)
+	return *basic
 }
 
 // fetchServiceConfig 是 ServiceConfig / ServiceWithName 的共同主干（#144）：

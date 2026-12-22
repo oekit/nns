@@ -30,8 +30,9 @@ import (
 //
 // err 承载该次握手的结果（#211）：登记方在 close(done) **之前**写入，
 // 等待者在 <-done 之后读取——channel 关闭建立 happens-before，无数据竞争。
-// 仅配置监听注册路径（watchRegister → WatchService 等待者）读写；实例订阅
-// /退订在途槽不用该字段（其结果经状态位重新决策）。
+// 配置监听注册路径（watchRegister → WatchService 等待者）与退订路径
+// （runUnregister → Close 兜底清理决策）读写；实例订阅/退订其余在途槽不用
+// 该字段（其结果经状态位重新决策）。
 type subscribeCall struct {
 	done chan struct{}
 	err  error
@@ -247,6 +248,9 @@ func (m inflightMachine) runUnregister(ctx context.Context, key string, hks unre
 		m.mu.Lock()
 		m.deleteLocked(inflightReverse, key, ucall)
 		m.mu.Unlock()
+		// err 先于 close(done) 公布（#211 同协议）：Close 等在途退订后据此
+		// 判断是否需要在关闭清理阶段兜底重试 provider 退订。
+		ucall.err = err
 		close(ucall.done)
 
 		if err != nil {

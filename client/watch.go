@@ -308,6 +308,12 @@ func (c *ServiceClient) newDispatch(serviceName string) func([]registry.Instance
 // 原样上抛（无标记回滚——本地已清，下次 Subscribe 重新注册）。
 func (c *ServiceClient) UnsubscribeService(ctx context.Context, serviceName string) error {
 	return c.subscribeInflight().runUnregister(ctx, serviceName, unregisterHooks{
+		unmarked: func(key string) bool {
+			// Close 是终结操作：Close 会按快照清理全部已订阅/在途服务；
+			// 快照之后才进入的退订直接幂等 no-op，不再向 provider 发
+			// Unsubscribe（消除 Close 清理与并发退订的双重调用窗口）。
+			return c.closed.Load()
+		},
 		onClaimed: func(key string) {
 			// 本地回调列表同步清除（退订针对整个服务生效），避免再次
 			// Subscribe 后旧回调重复触发；已订阅标记一并摘除。

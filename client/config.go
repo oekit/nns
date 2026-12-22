@@ -29,19 +29,24 @@ import (
 func (c *ServiceClient) LocalServiceInit(ctx context.Context, serviceName string) (*metadata.ServiceBasic, error) {
 	nnsLog.Info("initializing local service", "service", serviceName)
 
-	// Mock 模式或有本地配置
+	// Mock 模式或有本地配置：构造深拷贝 + 默认值归一化（BindServiceBasic，
+	// 与非 mock 路径同口径），内部持有独立副本、对外返回浅拷贝快照（#154
+	// 同一契约：返回指针写顶层字段不得污染内部）。
 	if c.mockMode {
+		var basic *metadata.ServiceBasic
+		c.mu.Lock()
+		if configured, ok := c.localServiceConfig[serviceName]; ok && configured != nil {
+			basic = cloneServiceBasic(configured)
+		} else {
+			basic = metadata.NewServiceBasic()
+		}
+		c.mu.Unlock()
+		c.BindServiceBasic(serviceName, basic)
 		c.mu.Lock()
 		c.selfServiceName = serviceName
-		if basic, ok := c.localServiceConfig[serviceName]; ok {
-			c.localService = basic
-			c.mu.Unlock()
-			return basic, nil
-		}
-		basic := metadata.NewServiceBasic()
 		c.localService = basic
 		c.mu.Unlock()
-		return basic, nil
+		return snapshotServiceBasic(basic), nil
 	}
 
 	// 网络 IO（GetConfig，SDK 默认 5s 超时）在锁外完成：c.mu 同时保护请求
@@ -77,7 +82,9 @@ func (c *ServiceClient) LocalServiceInit(ctx context.Context, serviceName string
 	// 此前这里塞了 *ServiceBasic 结构体指针，结构化管道按 service 字段
 	// 聚类/索引时读到一个 JSON 对象而非字符串，无法按服务名归档（#213）。
 	nnsLog.Info("local service initialized", "service", serviceName)
-	return basic, errors.Join(errs...)
+	// 返回浅拷贝快照而非内部活指针：调用方经返回指针写顶层字段（如
+	// ConnTimeout）不得污染 c.localService / GetServiceBasic 视图。
+	return snapshotServiceBasic(basic), errors.Join(errs...)
 }
 
 // LoadDepService 加载依赖服务的配置信息。
@@ -94,9 +101,10 @@ func (c *ServiceClient) LoadDepService(ctx context.Context, serviceNames []strin
 		dep := metadata.NewServiceBasic()
 
 		// Mock 模式或有本地配置（localServiceConfig 仅构造期写入，只读安全）
+		// 深拷贝后再进入统一 Bind 提交，避免与注入对象共享可变嵌套字段。
 		if c.mockMode {
-			if basic, ok := c.localServiceConfig[sn]; ok {
-				dep = basic
+			if basic, ok := c.localServiceConfig[sn]; ok && basic != nil {
+				dep = cloneServiceBasic(basic)
 			}
 			pending[sn] = dep
 			continue
@@ -332,6 +340,12 @@ func (c *ServiceClient) UnwatchService(ctx context.Context, serviceName string) 
 	return c.watchInflight().runUnregister(ctx, serviceName, unregisterHooks{
 		unmarked: func(key string) bool {
 			// 未监听过的服务：幂等 no-op（返回 nil）。
+			// Close 后同样 no-op（closed 在 c.mu 内与清空 watchedServices
+			// 同帧发布）：避免 Close 快照之后才进入的退订再向 provider 发
+			// Stop；在途反向槽已由 Close 快照等待并兜底清理。
+			if c.closed.Load() {
+				return true
+			}
 			return !c.watchedServices[key]
 		},
 		onClaimed: func(key string) {
@@ -348,8 +362,10 @@ func (c *ServiceClient) UnwatchService(ctx context.Context, serviceName string) 
 			// 失败回滚去重标记：与 WatchService 注册失败的回滚同口径，
 			// 允许重试 UnwatchService。不覆盖他人的新标记——唤醒的并发
 			// WatchService 可能在回滚前已重新登记（标记在位即不动）。
+			// Close 后禁止复活：Close 已清空 watchedServices 且是终结操作，
+			// 回滚写回标记会在已关闭客户端上残留幽灵监听标记。
 			c.mu.Lock()
-			if !c.watchedServices[key] {
+			if !c.closed.Load() && !c.watchedServices[key] {
 				c.watchedServices[key] = true
 			}
 			c.mu.Unlock()
