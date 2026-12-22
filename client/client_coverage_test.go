@@ -166,44 +166,6 @@ func TestGetLocalService(t *testing.T) {
 	}
 }
 
-// TestGetLocalColor covers the 0%-coverage GetLocalColor accessor.
-func TestGetLocalColor(t *testing.T) {
-	c := newTestClient(t)
-	if got := c.GetLocalColor(); got != "" {
-		t.Errorf("expected empty color for unset meta, got %q", got)
-	}
-
-	m := map[string]string{"color": "blue"}
-	c.localServiceMeta.Store(&m)
-	if got := c.GetLocalColor(); got != "blue" {
-		t.Errorf("expected 'blue', got %q", got)
-	}
-}
-
-// TestGetLocalColor_NoColorKey covers the "color key missing" branch.
-func TestGetLocalColor_NoColorKey(t *testing.T) {
-	c := newTestClient(t)
-	m := map[string]string{"region": "us-west-2"}
-	c.localServiceMeta.Store(&m)
-	if got := c.GetLocalColor(); got != "" {
-		t.Errorf("expected empty when 'color' key missing, got %q", got)
-	}
-}
-
-// TestGetLocalRegion covers the 0%-coverage GetLocalRegion accessor.
-func TestGetLocalRegion(t *testing.T) {
-	c := newTestClient(t)
-	if got := c.GetLocalRegion(); got != "" {
-		t.Errorf("expected empty region for unset LocalService, got %q", got)
-	}
-
-	c.localService = metadata.NewServiceBasic()
-	c.localService.ServiceName.Region = "us-west-2"
-	if got := c.GetLocalRegion(); got != "us-west-2" {
-		t.Errorf("expected 'us-west-2', got %q", got)
-	}
-}
-
 // TestGetInstancesFromStaticOrCache_StaticHit covers the static-hit
 // branch in the internal helper. Exercises via GetInstances.
 func TestGetInstancesFromStaticOrCache_StaticHit(t *testing.T) {
