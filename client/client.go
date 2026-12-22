@@ -192,7 +192,9 @@ func WithLocalServiceConfig(serviceName string, basic *metadata.ServiceBasic) Cl
 		if c.localServiceConfig == nil {
 			c.localServiceConfig = make(map[string]*metadata.ServiceBasic)
 		}
-		c.localServiceConfig[serviceName] = basic
+		// 构造期深拷贝：调用方后续修改入参（含 TimeoutRetryCfg 等嵌套
+		// 可变字段）不得写穿内部配置表。
+		c.localServiceConfig[serviceName] = cloneServiceBasic(basic)
 	}
 }
 
@@ -351,9 +353,21 @@ func (c *ServiceClient) Close(ctx context.Context) error {
 		var errs []error
 		c.mu.Lock()
 		c.closed.Store(true)
-		services := make([]string, 0, len(c.watchedServices))
-		for svc := range c.watchedServices {
+		// 快照正向（已监听/注册中）**与反向（退订中）**在途槽：反向在途
+		// 退订的 onClaimed 已把 watchedServices 标记摘除，只快照 watchedServices
+		// 会漏掉该服务——Close 必须先等它在途 Stop 出结果，再把 key 纳入
+		// 清理清单（失败时 Close 兜底重试，不能把监听残留在 provider 侧）。
+		services := make([]string, 0, len(c.watchedServices)+len(c.unwatching))
+		seenServices := make(map[string]struct{}, len(c.watchedServices)+len(c.unwatching))
+		addService := func(svc string) {
+			if _, ok := seenServices[svc]; ok {
+				return
+			}
+			seenServices[svc] = struct{}{}
 			services = append(services, svc)
+		}
+		for svc := range c.watchedServices {
+			addService(svc)
 		}
 		// #170：在途配置注册的槽一并快照——下方等其出结果后再按快照
 		// Stop，否则 Stop 先于 ListenConfig 落地 ⇒ 孤儿监听（预算耗尽由
@@ -361,6 +375,16 @@ func (c *ServiceClient) Close(ctx context.Context) error {
 		inflightWatches := make([]*subscribeCall, 0, len(c.watching))
 		for _, call := range c.watching {
 			inflightWatches = append(inflightWatches, call)
+		}
+		type reverseInflight struct {
+			key  string
+			call *subscribeCall
+		}
+		unwatchInflight := make([]reverseInflight, 0, len(c.unwatching))
+		inflightUnwatches := make([]*subscribeCall, 0, len(c.unwatching))
+		for svc, call := range c.unwatching {
+			unwatchInflight = append(unwatchInflight, reverseInflight{key: svc, call: call})
+			inflightUnwatches = append(inflightUnwatches, call)
 		}
 		c.watchedServices = make(map[string]bool)
 		c.configChangeCallbacks = nil
@@ -370,9 +394,21 @@ func (c *ServiceClient) Close(ctx context.Context) error {
 		c.mu.Unlock()
 
 		c.callbackMu.Lock()
-		subscribed := make([]string, 0, len(c.subscribedServices))
-		for svc := range c.subscribedServices {
+		// 实例订阅侧同构：反向在途退订（unsubscribing）的 onClaimed 已清
+		// subscribedServices/instanceCallbacks，必须一并快照等待并把 key
+		// 并入注销清单——否则并发 UnsubscribeService 在途时 Close 看不到
+		// 该服务，退订失败（或尚未落地）时监听残留。
+		subscribed := make([]string, 0, len(c.subscribedServices)+len(c.unsubscribing))
+		seenSubscribed := make(map[string]struct{}, len(c.subscribedServices)+len(c.unsubscribing))
+		addSubscribed := func(svc string) {
+			if _, ok := seenSubscribed[svc]; ok {
+				return
+			}
+			seenSubscribed[svc] = struct{}{}
 			subscribed = append(subscribed, svc)
+		}
+		for svc := range c.subscribedServices {
+			addSubscribed(svc)
 		}
 		// #152：在途注册**先等出结果再注销**（下方 select）——此前把在途
 		// 注册的服务直接并进注销清单，Unsubscribe 可能先于 provider 侧的
@@ -383,6 +419,16 @@ func (c *ServiceClient) Close(ctx context.Context) error {
 		for _, call := range c.subscribing {
 			inflight = append(inflight, call)
 		}
+		type reverseSubInflight struct {
+			key  string
+			call *subscribeCall
+		}
+		unsubInflight := make([]reverseSubInflight, 0, len(c.unsubscribing))
+		inflightUnsubs := make([]*subscribeCall, 0, len(c.unsubscribing))
+		for svc, call := range c.unsubscribing {
+			unsubInflight = append(unsubInflight, reverseSubInflight{key: svc, call: call})
+			inflightUnsubs = append(inflightUnsubs, call)
+		}
 		c.subscribedServices = make(map[string]bool)
 		c.instanceCallbacks = make(map[string][]*instanceCallback)
 		c.callbackMu.Unlock()
@@ -392,31 +438,53 @@ func (c *ServiceClient) Close(ctx context.Context) error {
 		closeCtx, cancel := context.WithTimeout(ctx, closeBudget(ctx))
 		defer cancel()
 
-		// #152：等在途注册出结果（closeCtx 预算内）。等待不持锁——注册方
-		// 公布结果需要 callbackMu，持锁等待会死锁。预算耗尽时剩余在途
-		// 注册的补偿由 ensureSubscribe 的 closed 复查兜底（其公布结果时
-		// 必见 closed，立即补 Unsubscribe）。
-	waitInflight:
-		for _, call := range inflight {
-			select {
-			case <-call.done:
-			case <-closeCtx.Done():
-				nnsLog.Warn("timeout waiting for in-flight subscribe on close", "pending", len(inflight))
-				break waitInflight
+		// 等待在途握手出结果（closeCtx 预算内），正向与反向都等。等待不持锁
+		// ——注册方/退订方公布结果需要 callbackMu/c.mu，持锁等待会死锁。
+		// 预算耗尽时剩余在途的补偿/兜底：正向注册由 closed 复查负责，反向
+		// 退订失败由 onFailure 的 closed 检查阻止复活标记，且其 key 已在
+		// 清理清单中由下方 provider 兜底重试。
+		waitCalls := func(label string, calls []*subscribeCall) {
+			for _, call := range calls {
+				select {
+				case <-call.done:
+				case <-closeCtx.Done():
+					nnsLog.Warn("timeout waiting for "+label+" on close", "pending", len(calls))
+					return
+				}
 			}
 		}
+		// #152：等在途订阅注册/退订出结果。
+		waitCalls("in-flight subscribe", inflight)
+		waitCalls("in-flight unsubscribe", inflightUnsubs)
 
-		// #170：等在途配置注册出结果（同款有界预算）再按快照 Stop——
+		// #170：等在途配置注册/退订出结果（同款有界预算）再按快照 Stop——
 		// StopListenConfig 先于 ListenConfig 落地对未注册监听是 no-op，
 		// 监听随后落地成孤儿（再次 Unwatch/Close 都不会再取消它）。预算
 		// 耗尽时由 watchRegister 注册后补偿的 closed 复查兜底。
-	waitInflightWatch:
-		for _, call := range inflightWatches {
+		waitCalls("in-flight config watch", inflightWatches)
+		waitCalls("in-flight config unwatch", inflightUnwatches)
+
+		// 反向在途退订的兜底范围：成功后 provider 监听已回收、无需重放
+		// （避免重复 Stop/Unsubscribe）；失败或等待超时（状态未知）则把 key
+		// 并入清理清单由下方 provider 重试/兜底，保证不残留。
+		for _, e := range unwatchInflight {
 			select {
-			case <-call.done:
-			case <-closeCtx.Done():
-				nnsLog.Warn("timeout waiting for in-flight config watch on close", "pending", len(inflightWatches))
-				break waitInflightWatch
+			case <-e.call.done:
+				if e.call.err != nil {
+					addService(e.key)
+				}
+			default:
+				addService(e.key)
+			}
+		}
+		for _, e := range unsubInflight {
+			select {
+			case <-e.call.done:
+				if e.call.err != nil {
+					addSubscribed(e.key)
+				}
+			default:
+				addSubscribed(e.key)
 			}
 		}
 

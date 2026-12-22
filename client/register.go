@@ -103,11 +103,19 @@ func (c *ServiceClient) logRegisterNoOp(port int) {
 // IP/Group/Cluster 与注册时完全一致。注销成功后缓存清除，再次 Deregister
 // 走现算路径。
 //
+// 未配置 registrar（mock/未启用注册发现）时是幂等 no-op success，与
+// Register 契约对称：no-op 判定先于服务名检查——本来就没注册过，
+// 「未 Init」不构成注销故障（#153 的空名校验在 registrar 存在时仍然生效）。
 // 服务名为空（未先 Init/LocalServiceInit 记录自身服务名）时返回
-// ErrServiceNameRequired（#153，与 DeregisterAs 同序：参数校验先于环境
-// 检查）——此前空名会以 Service="" 现算实例直接打给 provider，调用方
-// 拿到的只是 provider 侧的晦涩错误，收不到「没先 Init」的根因信号。
+// ErrServiceNameRequired——此前空名会以 Service="" 现算实例直接打给
+// provider，调用方拿到的只是 provider 侧的晦涩错误，收不到「没先 Init」
+// 的根因信号。
 func (c *ServiceClient) Deregister(ctx context.Context, port int, opts ...registry.RegisterOptionFunc) error {
+	// no-op 判定先于服务名检查（与 Register 对称）：零值/WithMockMode(true)
+	// 未 Init 时注销同样应幂等成功。
+	if c.registrar == nil {
+		return nil
+	}
 	name := c.getSelfServiceName()
 	if name == "" {
 		return ErrServiceNameRequired

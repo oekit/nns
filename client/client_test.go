@@ -694,18 +694,18 @@ func waitDone(wg *sync.WaitGroup) {
 	}
 }
 
-// TestDeregister_EmptySelfName_ReturnsErr 回归 #153：Deregister 对空服务名
-// 不校验、与 DeregisterAs/Register 不对称——未 Init 时以 Service="" 现算
-// 实例打给 provider，调用方拿不到「没先 Init」的根因信号。修复后与
-// DeregisterAs 同序：参数校验（空名 → ErrServiceNameRequired）先于环境
-// 检查（无 registrar 的 no-op）。
+// TestDeregister_EmptySelfName_ReturnsErr 回归 #153：有 registrar 时
+// Deregister 对空服务名仍返回 ErrServiceNameRequired——未 Init 时以
+// Service="" 现算实例打给 provider，调用方拿不到「没先 Init」的根因信号。
+// 无 registrar（零值 / WithMockMode 未 Init）时 no-op 判定先于服务名校验，
+// 与 Register 对称返回 nil（#66）。
 func TestDeregister_EmptySelfName_ReturnsErr(t *testing.T) {
-	// 未 Init 且无 registrar：参数校验先于环境检查，仍返回 ErrServiceNameRequired
+	// 未 Init 且无 registrar（零值）：no-op 先于服务名校验，幂等成功
 	c := New()
-	if err := c.Deregister(context.Background(), 8080); !errors.Is(err, ErrServiceNameRequired) {
-		t.Fatalf("#153 regression: expected ErrServiceNameRequired for empty self name, got %v", err)
+	if err := c.Deregister(context.Background(), 8080); err != nil {
+		t.Fatalf("no registrar should be no-op success even before Init, got %v", err)
 	}
-	// 未 Init 但有 registrar：同一校验、同一错误
+	// 未 Init 但有 registrar：服务名校验生效
 	c2 := New(WithRegistrar(&registrymocks.Registrar{}))
 	if err := c2.Deregister(context.Background(), 8080); !errors.Is(err, ErrServiceNameRequired) {
 		t.Fatalf("#153 regression: expected ErrServiceNameRequired with registrar but no Init, got %v", err)
@@ -716,6 +716,91 @@ func TestDeregister_EmptySelfName_ReturnsErr(t *testing.T) {
 	if err := c3.Deregister(context.Background(), 8080); err != nil {
 		t.Fatalf("deregister with known name should succeed (no registrar = no-op), got %v", err)
 	}
+}
+
+// TestRegisterDeregister_RegistrarContractSymmetry 表驱动钉住四个入口的
+// registrar 空/未 Init/显式空名契约：
+//   - Register / Deregister：no registrar（零值 / WithMockMode 未 Init）是
+//     幂等 no-op success，判定先于服务名校验；有 registrar 且未 Init 时
+//     Register/Deregister 报服务名未知/必填；
+//   - RegisterAs / DeregisterAs：显式空名先于 registrar 检查报
+//     ErrServiceNameRequired；显式非空名在无 registrar 时幂等 no-op。
+func TestRegisterDeregister_RegistrarContractSymmetry(t *testing.T) {
+	ctx := context.Background()
+	type callCase struct {
+		name string
+		call func(*ServiceClient) error
+		want error
+	}
+	cases := []callCase{
+		{"Register", func(c *ServiceClient) error { return c.Register(ctx, 8080) }, nil},
+		{"Deregister", func(c *ServiceClient) error { return c.Deregister(ctx, 8080) }, nil},
+		{"RegisterAs", func(c *ServiceClient) error { return c.RegisterAs(ctx, "svc-explicit", 8080) }, nil},
+		{"DeregisterAs", func(c *ServiceClient) error { return c.DeregisterAs(ctx, "svc-explicit", 8080) }, nil},
+		{"RegisterAs empty", func(c *ServiceClient) error { return c.RegisterAs(ctx, "", 8080) }, ErrServiceNameRequired},
+		{"DeregisterAs empty", func(c *ServiceClient) error { return c.DeregisterAs(ctx, "", 8080) }, ErrServiceNameRequired},
+	}
+	for _, tc := range cases {
+		t.Run("zero-value/"+tc.name, func(t *testing.T) {
+			c := &ServiceClient{}
+			err := tc.call(c)
+			if tc.want == nil {
+				if err != nil {
+					t.Fatalf("zero-value client %s: got %v, want nil (no registrar = no-op success)", tc.name, err)
+				}
+				return
+			}
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("zero-value client %s: got %v, want %v", tc.name, err, tc.want)
+			}
+		})
+		t.Run("mock-not-init/"+tc.name, func(t *testing.T) {
+			c := New(WithMockMode(true))
+			err := tc.call(c)
+			if tc.want == nil {
+				if err != nil {
+					t.Fatalf("mock client before Init %s: got %v, want nil (no registrar = no-op success)", tc.name, err)
+				}
+				return
+			}
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("mock client before Init %s: got %v, want %v", tc.name, err, tc.want)
+			}
+		})
+	}
+
+	// 有 registrar 且未 Init：隐式服务名入口仍拒绝（显式空名/未知名同错）
+	t.Run("registrar-no-init", func(t *testing.T) {
+		reg := &registrymocks.Registrar{}
+		c := New(WithRegistrar(reg))
+		if err := c.Register(ctx, 8080); err == nil {
+			t.Fatal("Register with registrar and no Init must fail")
+		}
+		if err := c.Deregister(ctx, 8080); !errors.Is(err, ErrServiceNameRequired) {
+			t.Fatalf("Deregister with registrar and no Init: got %v, want ErrServiceNameRequired", err)
+		}
+		if len(reg.Registered) != 0 || len(reg.Deregistered) != 0 {
+			t.Fatalf("failed checks must not reach registrar: registered=%d deregistered=%d",
+				len(reg.Registered), len(reg.Deregistered))
+		}
+	})
+
+	// 有 registrar 且显式空名：参数校验先于 registrar 检查
+	t.Run("registrar-explicit-empty", func(t *testing.T) {
+		reg := &registrymocks.Registrar{}
+		c := New(WithRegistrar(reg))
+		for name, err := range map[string]error{
+			"RegisterAs":   c.RegisterAs(ctx, "", 8080),
+			"DeregisterAs": c.DeregisterAs(ctx, "", 8080),
+		} {
+			if !errors.Is(err, ErrServiceNameRequired) {
+				t.Fatalf("%s(empty name) with registrar: got %v, want ErrServiceNameRequired", name, err)
+			}
+		}
+		if len(reg.Registered) != 0 || len(reg.Deregistered) != 0 {
+			t.Fatalf("invalid empty name must not reach registrar")
+		}
+	})
 }
 
 // TestGetInstances_SingleflightWaitersSharePublishedSnapshot 钉住 #151 的
