@@ -3,9 +3,9 @@ module github.com/oekit/nns
 go 1.26.0
 
 require (
-	github.com/oekit/concurrency v0.52.0
-	github.com/oekit/core v0.23.1
-	github.com/oekit/logx v0.16.0
-	github.com/oekit/pkg v0.85.0
-	github.com/oekit/registry v0.11.5
+	github.com/oekit/concurrency v0.53.0
+	github.com/oekit/core v0.24.0
+	github.com/oekit/logx v0.17.0
+	github.com/oekit/pkg v0.86.0
+	github.com/oekit/registry v0.12.0
 )

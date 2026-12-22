@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/oekit/registry"
 	"github.com/oekit/registry/registrymocks"
@@ -35,6 +36,9 @@ func newFakeApp() *fakeApp {
 func (f *fakeApp) Context() context.Context { return f.ctx }
 func (f *fakeApp) AddResource(name string, closer func(context.Context) error) {
 	f.closers[name] = closer
+}
+func (f *fakeApp) AddResourceTimeout(name string, _ time.Duration, closer func(context.Context) error) {
+	f.AddResource(name, closer)
 }
 func (f *fakeApp) GoBackground(_ string, _ func(context.Context)) {}
 func (f *fakeApp) RequestShutdown()                               { f.shutdownRequested = true }
@@ -192,6 +196,10 @@ func newOrderedApp() *orderedApp {
 }
 
 func (f *orderedApp) Context() context.Context { return f.ctx }
+func (f *orderedApp) AddResourceTimeout(name string, _ time.Duration, closer func(context.Context) error) {
+	f.AddResource(name, closer)
+}
+
 func (f *orderedApp) AddResource(name string, closer func(context.Context) error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

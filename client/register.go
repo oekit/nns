@@ -200,10 +200,14 @@ func (c *ServiceClient) buildInstance(serviceName string, port int, opts ...regi
 			port, serviceName)
 	}
 	opt := registry.Apply(opts...)
-	ip := network.GetPodIP()
-	// #68：注册路径拒绝回环地址——GetPodIP 的 127.0.0.1 静默回退（网卡枚举
-	// 失败）在注册消费链上必须显式失败：注册一个永远不可达的回环地址比注册
-	// 失败更坏（discover 拿到拨不通的实例，根因被彻底掩盖）。
+	ip, ipErr := network.GetPodIP()
+	if ipErr != nil {
+		// core v0.24.0 起 GetPodIP 不再回退 127.0.0.1：取不到本机 IP 时
+		// fail-closed 上抛（注册一个永远不可达的地址比注册失败更坏）。
+		return registry.Instance{}, pkgerrors.Wrapf(ipErr, "nns/client: resolve pod IP for %s", serviceName)
+	}
+	// #68：注册路径拒绝回环地址——防御性校验（GetPodIP 已保证非回环 IPv4，
+	// 这里覆盖自定义/未来实现返回回环的路径）。
 	if ip == "" || ip == "127.0.0.1" || ip == "::1" {
 		return registry.Instance{}, pkgerrors.Newf(
 			"nns/client: refusing to register loopback/empty Pod IP %q for %s (nic enumeration likely failed; set host ip explicitly)", ip, serviceName)
