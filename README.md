@@ -8,7 +8,7 @@
 ## 安装
 
 ```bash
-go get github.com/oekit/nns@v0.15.0
+go get github.com/oekit/nns@v0.16.0
 # Nacos 默认装配构造（嵌套模块，v0.12.0 起自根包迁入）：
 go get github.com/oekit/nns/nacos@v0.3.0
 ```
