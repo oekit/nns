@@ -47,8 +47,6 @@ func newTestClient(t *testing.T, opts ...ClientOption) *ServiceClient {
 	for _, opt := range opts {
 		opt(c)
 	}
-	initMeta := make(map[string]string)
-	c.localServiceMeta.Store(&initMeta)
 	return c
 }
 

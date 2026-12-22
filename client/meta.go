@@ -196,42 +196,6 @@ func (c *ServiceClient) GetServiceBasic(serviceName string) metadata.ServiceBasi
 	return *metadata.NewServiceBasic()
 }
 
-// GetLocalColor 获取本地服务的灰度标识颜色。
-// 颜色来自本地服务元数据，可通过 SetLocalServiceMeta 设置。
-//
-// 当前无消费方（#243）：灰度路由未实现，设置 color 不会产生路由效果——
-// 仅作本地灰度标识的读取口，请勿将其当作路由开关依赖。
-func (c *ServiceClient) GetLocalColor() string {
-	meta := c.localServiceMeta.Load()
-	if meta == nil {
-		return ""
-	}
-	if color, ok := (*meta)["color"]; ok {
-		return color
-	}
-	return ""
-}
-
-// SetLocalServiceMeta 设置本地服务元数据（如 color/region 灰度标识）。
-// 并发安全；传入 nil 等效于清空。典型来源是启动时的环境变量或平台注入。
-func (c *ServiceClient) SetLocalServiceMeta(meta map[string]string) {
-	copied := make(map[string]string, len(meta))
-	for k, v := range meta {
-		copied[k] = v
-	}
-	c.localServiceMeta.Store(&copied)
-}
-
-// GetLocalRegion 获取本地服务所在的区域信息。
-func (c *ServiceClient) GetLocalRegion() string {
-	c.mu.RLock()
-	defer c.mu.RUnlock()
-	if c.localService != nil {
-		return c.localService.ServiceName.Region
-	}
-	return ""
-}
-
 // GetDepService 返回依赖服务配置的快照（并发安全）。
 // 注意是结构体浅拷贝：嵌套的指针/map 字段（如 TimeoutRetryCfg）与内部状态共享，
 // 调用方不得修改；并发安全由 WatchService 对字段的整体替换保证。

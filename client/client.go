@@ -33,8 +33,7 @@ var ErrClientClosed = errors.New("nns: client closed")
 type ServiceClient struct {
 	mu sync.RWMutex
 
-	localService     *metadata.ServiceBasic
-	localServiceMeta atomic.Pointer[map[string]string]
+	localService *metadata.ServiceBasic
 
 	// 抽象接口依赖（provider 无关）
 	registrar   registry.Registrar
@@ -310,9 +309,6 @@ func New(opts ...ClientOption) *ServiceClient {
 	if c.cacheExpiry <= 0 {
 		c.cacheExpiry = defaultCacheExpiry
 	}
-
-	initMeta := make(map[string]string)
-	c.localServiceMeta.Store(&initMeta)
 
 	if c.mockMode {
 		nnsLog.Info("running in mock mode, provider connection skipped")
