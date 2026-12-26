@@ -305,7 +305,13 @@ func (c *ServiceClient) watchRegister(ctx context.Context, serviceName string, c
 	compensate := c.closed.Load() || !c.watchedServices[serviceName]
 	c.mu.RUnlock()
 	if compensate {
-		if stopErr := c.configStore.StopListenConfig(context.Background(), serviceName, c.configGroup); stopErr != nil {
+		// 有界预算（#405）：与 ensureSubscribe 的补偿注销同口径
+		// （watch.go），不得用裸 context.Background()——Close 按预算返回后
+		// 后台补偿仍须有界，否则 SDK 挂起即 goroutine + 监听器双泄漏。
+		compensateCtx, cancel := context.WithTimeout(context.Background(), closeDefaultTimeout)
+		stopErr := c.configStore.StopListenConfig(compensateCtx, serviceName, c.configGroup)
+		cancel()
+		if stopErr != nil {
 			nnsLog.Warn("stop listen config after close failed", "service", serviceName, logx.ErrKey, stopErr)
 		}
 	}
