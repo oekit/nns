@@ -1,3 +1,9 @@
+## [v0.18.1] — 2026-12-26
+
+- watchRegister 补偿取消改用 context.WithTimeout(closeDefaultTimeout)（#405）
+
+关联问题单：nns#405。
+
 ## [v0.18.0] — 2026-12-23
 
 - fix: Deregister 在服务名校验前处理空 registrar 返回 nil，与 Register 对称
