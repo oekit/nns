@@ -1,3 +1,9 @@
+## [v0.18.2] — 2026-12-28
+
+- docs: 修正 doc.go HTTP Endpoint 示例的 import 路径与工厂调用（#411）
+
+关联问题单：nns#411。
+
 ## [v0.18.1] — 2026-12-26
 
 - watchRegister 补偿取消改用 context.WithTimeout(closeDefaultTimeout)（#405）
