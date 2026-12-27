@@ -43,10 +43,10 @@
 // 不再内置 MakeHTTPEndpoint——此前包注释仍展示已移除方法，照抄会编译失败，
 // oekit/oekit.github.io#12）：
 //
-//	import "github.com/oekit/nns-endpoint/endpoint"
+//	import endpoint "github.com/oekit/nns-endpoint"
 //
 //	factory := endpoint.NewHTTPEndpointFactory(nnsc.ServiceClient())
-//	ep := factory("user-service")
+//	ep, err := factory.MakeEndpoint("user-service")
 //
 // 框架适配：
 //
