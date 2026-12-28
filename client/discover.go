@@ -279,6 +279,26 @@ func normalizeStaticInstances(instances []registry.Instance) []registry.Instance
 // 写入（与调用方入参解耦）、DiscoverAll 出口。读路径直接引用已发布快照，
 // 不再每读拷贝。
 
+// dedupeInstancesByAddr 按 addr（IP:Port，经 registry.Instance.Addr 归一，
+// 含 IPv6 方括号形态）去重实例列表，保留首次出现的条目与原顺序（#417）。
+// 返回新切片，不修改入参。
+func dedupeInstancesByAddr(instances []registry.Instance) []registry.Instance {
+	if len(instances) < 2 {
+		return instances
+	}
+	out := make([]registry.Instance, 0, len(instances))
+	seen := make(map[string]struct{}, len(instances))
+	for _, inst := range instances {
+		addr := inst.Addr()
+		if _, dup := seen[addr]; dup {
+			continue
+		}
+		seen[addr] = struct{}{}
+		out = append(out, inst)
+	}
+	return out
+}
+
 // updateCache 发布新的实例缓存快照并返回它。
 //
 // 发布时一次深拷贝（与 provider 推送 / Discover 结果的私有内存解耦——
@@ -294,9 +314,18 @@ func normalizeStaticInstances(instances []registry.Instance) []registry.Instance
 // 归一理由与静态入口相同（kitex weighted_balancer 对 weight<=0 整只跳过）。
 // 归一在拷贝之后、发布之前进行——provider/调用方拥有的入参缓冲不被改写，
 // 已发布快照此后恒定（#149）。
+//
+// addr 去重（#417）：在拷贝出的私有副本上按 addr（IP:Port）去重，同 addr
+// 的重复条目只保留首次出现的那条、保序——注册中心返回同 addr 多条实例
+// （同 IP:port、不同实例 id/Metadata，如 nacos 持久+临时实例并存或重注册
+// 窗口）时，若原样发布，httpx 等加权消费面按条目累加权重会让同 addr 双倍
+// 计权（流量比 1:1 漂到 1:2）；不同 addr（同 IP 异端口 / 异 IP 同端口）
+// 不受影响。静态实例入口 normalizeStaticInstances 不做去重（调用方显式
+// 清单原样保留）。
 func (c *ServiceClient) updateCache(serviceName string, instances []registry.Instance) []registry.Instance {
 	snap := registry.CloneInstances(instances)
-	normalizeInstanceWeights(snap) // #243：发布点权重归一，与静态入口同口径
+	normalizeInstanceWeights(snap)     // #243：发布点权重归一，与静态入口同口径
+	snap = dedupeInstancesByAddr(snap) // #417：同 addr 重复条目只保留首条
 
 	c.cacheMu.Lock()
 	defer c.cacheMu.Unlock()
