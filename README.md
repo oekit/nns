@@ -24,10 +24,15 @@ Nacos 装配构造一行创建（嵌套模块 `nns/nacos` 的 `nnsnacos.New`，v
 
 ```go
 import (
+    "context"
+
     nns "github.com/oekit/nns"
     nnsnacos "github.com/oekit/nns/nacos"
+    registry "github.com/oekit/registry"
     nacospkg "github.com/oekit/registry/nacos"
 )
+
+ctx := context.Background()
 
 // 生产：默认对接 Nacos；本地：WithMockMode(true) 零外部依赖
 c := nnsnacos.New(nacospkg.Bootstrap{ServiceName: "my-service"},
