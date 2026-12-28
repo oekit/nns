@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"reflect"
 	"strings"
 	"time"
 
@@ -144,7 +145,7 @@ func newCore(reg ereg.Registrar, opts ...RegisterOption) *RegisterCore {
 	for _, opt := range opts {
 		opt(core)
 	}
-	if core.registrarFn == nil && core.reg == nil {
+	if core.registrarFn == nil && isNilRegistrar(core.reg) {
 		panic(core.errPrefix + "NewRegisterCore requires non-nil registrar")
 	}
 	return core
@@ -360,8 +361,26 @@ func (c *RegisterCore) mockGate() bool {
 func (c *RegisterCore) applyRegistrar(degradedSuffix string, apply func(reg ereg.Registrar) error) error {
 	reg := c.currentRegistrar()
 	var mockMode bool
-	if reg == nil {
+	if isNilRegistrar(reg) {
+		// typed-nil registrar 归一为无类型 nil 再交 sdbridge（#416）：否则
+		// 门控分支被跳过，apply 回调在 typed-nil 接口上调用即裸 nil-deref。
+		reg = nil
 		mockMode = c.mockGate()
 	}
 	return sdbridge.ApplyRegistrar(reg, mockMode, c.errPrefix+degradedSuffix, apply)
+}
+
+// isNilRegistrar 判断 registrar 是否为 nil（含 typed-nil）：接口恒等判定
+// 只挡无类型 nil，(*MyRegistrar)(nil) 会绕过 newCore/applyRegistrar 两层守卫
+// 并在首次 Register/Deregister 上懒 nil-deref panic（#416）。
+func isNilRegistrar(reg ereg.Registrar) bool {
+	if reg == nil {
+		return true
+	}
+	v := reflect.ValueOf(reg)
+	switch v.Kind() {
+	case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice:
+		return v.IsNil()
+	}
+	return false
 }

@@ -96,6 +96,34 @@ func TestNewRegisterCore_NilRegistrarPanics(t *testing.T) {
 	mustPanic(t, "NewRegisterCore(nil)", func() { NewRegisterCore(nil) })
 }
 
+// TestRegisterCore_TypedNilRegistrar 钉住 #416：接口恒等判定挡不住 typed-nil。
+// (*ctxRecordingRegistrar)(nil) 必须与无类型 nil 同判——直连构造期 panic；
+// 经 WithRegistrarSource 逐次解析出的 typed-nil 按「未装配」走 mock/降级
+// 门控，不得把 typed-nil 交到 registrar 方法调用上懒 nil-deref。
+func TestRegisterCore_TypedNilRegistrar(t *testing.T) {
+	var typedNil *ctxRecordingRegistrar
+
+	t.Run("direct construction panics", func(t *testing.T) {
+		mustPanic(t, "NewRegisterCore(typed-nil)", func() { NewRegisterCore(typedNil) })
+	})
+
+	source := func() ereg.Registrar { return typedNil }
+
+	t.Run("source typed-nil skips in mock mode", func(t *testing.T) {
+		core := NewRegisterCore(nil, WithRegistrarSource(source), WithMockGate(func() bool { return true }))
+		if err := core.RegisterInstance(context.Background(), ereg.Instance{}); err != nil {
+			t.Fatalf("mock mode with typed-nil source: err = %v, want nil (skip)", err)
+		}
+	})
+
+	t.Run("source typed-nil degrades when not mock", func(t *testing.T) {
+		core := NewRegisterCore(nil, WithRegistrarSource(source), WithMockGate(func() bool { return false }))
+		if err := core.RegisterInstance(context.Background(), ereg.Instance{}); err == nil {
+			t.Fatal("non-mock typed-nil source must degrade with explicit error")
+		}
+	})
+}
+
 // TestNewServiceClientCore_NilClientPanics ServiceClient 形态 nil client
 // 构造期 fail-fast（原 NewRegisterCore(nil client) 口径迁移至适配缝）。
 func TestNewServiceClientCore_NilClientPanics(t *testing.T) {
