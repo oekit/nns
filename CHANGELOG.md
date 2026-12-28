@@ -1,3 +1,9 @@
+## [v0.19.0] — 2026-12-28
+
+- client：updateCache 按 Addr 去重重复实例（保留首条、保序、不改写入参）（#417）；registry：NewRegisterCore nil registrar 守卫补 typed-nil（#416）；README 补 registry import（#418）
+
+关联问题单：nns#416、nns#417、nns#418。
+
 ## [v0.18.2] — 2026-12-28
 
 - docs: 修正 doc.go HTTP Endpoint 示例的 import 路径与工厂调用（#411）
