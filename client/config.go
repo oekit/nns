@@ -8,6 +8,7 @@ import (
 	"github.com/oekit/concurrency/async"
 	"github.com/oekit/logx"
 	"github.com/oekit/nns/metadata"
+	"github.com/oekit/pkg/contextx"
 	pkgerrors "github.com/oekit/pkg/errors"
 )
 
@@ -168,6 +169,7 @@ func (c *ServiceClient) LoadDepService(ctx context.Context, serviceNames []strin
 // 一并拆除，而本地标记已置位 ⇒ 永不重注册 ⇒ 热更静默失联（与 ensureSubscribe
 // 等待 unsubscribing 同构）。
 func (c *ServiceClient) WatchService(ctx context.Context, serviceName string) error {
+	ctx = contextx.OrBackground(ctx)
 	if c.mockMode || c.configStore == nil {
 		return nil
 	}
@@ -340,6 +342,7 @@ func (c *ServiceClient) watchRegister(ctx context.Context, serviceName string, c
 // （#227）；配置侧差异经钩子注入：未监听过幂等 no-op（unmarked）、失败
 // 条件回滚去重标记（onFailure）、错误点名服务（invoke 内包装）。
 func (c *ServiceClient) UnwatchService(ctx context.Context, serviceName string) error {
+	ctx = contextx.OrBackground(ctx)
 	if c.mockMode || c.configStore == nil {
 		return nil
 	}
