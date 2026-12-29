@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/oekit/logx"
+	"github.com/oekit/pkg/contextx"
 	pkgerrors "github.com/oekit/pkg/errors"
 	"github.com/oekit/registry"
 )
@@ -28,6 +29,7 @@ import (
 // provider 内存解耦的私有副本，初始回调是内部已发布快照的引用；两者均
 // 不得修改（快照契约见 GetInstances godoc）。
 func (c *ServiceClient) SubscribeService(ctx context.Context, serviceName string, callback func([]registry.Instance)) error {
+	ctx = contextx.OrBackground(ctx)
 	subInflight := c.subscribeInflight()
 	c.callbackMu.Lock()
 	// Close 是终结操作：关闭后 SDK 客户端已 CloseClient，再向其注册监听
@@ -307,6 +309,7 @@ func (c *ServiceClient) newDispatch(serviceName string) func([]registry.Instance
 // 订阅器短路（invoke 内返回 nil，本地状态照常清理）、provider 失败错误
 // 原样上抛（无标记回滚——本地已清，下次 Subscribe 重新注册）。
 func (c *ServiceClient) UnsubscribeService(ctx context.Context, serviceName string) error {
+	ctx = contextx.OrBackground(ctx)
 	return c.subscribeInflight().runUnregister(ctx, serviceName, unregisterHooks{
 		unmarked: func(key string) bool {
 			// Close 是终结操作：Close 会按快照清理全部已订阅/在途服务；

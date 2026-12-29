@@ -3,6 +3,8 @@ package client
 import (
 	"context"
 	"sync"
+
+	"github.com/oekit/pkg/contextx"
 )
 
 // 本文件是实例订阅（watch.go）与配置监听（config.go）两套**同构的在途握手
@@ -153,7 +155,12 @@ func (m inflightMachine) fail(d inflightDirection, key string, call *subscribeCa
 // awaitSlot 等待原语（两侧 8 处逐字近似的 select 块单源）：call.done 关闭
 // 返回 nil——该次在途握手已出结果（成功或失败），等待者回循环顶重新决策；
 // ctx 取消返回 ctx.Err()。不持锁调用。
+//
+// ctx 归一（#426）：入参 nil 归一到 context.Background()（contextx.OrBackground，
+// 与 Close 同口径）——否则 select 的 <-ctx.Done() 在 nil 接口上解引用 panic。
+// 归一收在单点，覆盖全部 8 处调用方（实例订阅/退订与配置监听/退订的在途等待）。
 func awaitSlot(ctx context.Context, call *subscribeCall) error {
+	ctx = contextx.OrBackground(ctx)
 	select {
 	case <-call.done:
 		return nil
