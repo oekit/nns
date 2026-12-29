@@ -260,14 +260,11 @@ func (c *ServiceClient) rollbackEntryLocked(serviceName string, entry *instanceC
 // 把实例广播给列表里的所有订阅者。
 func (c *ServiceClient) newDispatch(serviceName string) func([]registry.Instance) {
 	return func(instances []registry.Instance) {
-		// 发布缓存快照（updateCache 内部一次深拷贝，与 provider 推送的
-		// 私有内存解耦——上游复用缓冲不再可能腐蚀缓存，#149；漏配权重
-		// 的回填同在该发布点完成，#243）
-		c.updateCache(serviceName, instances)
-
-		// 派发快照：回调拿到的是拷贝（与 provider 内存解耦），避免 provider
-		// 缓冲复用或单个回调修改影响其他回调
-		dispatch := registry.CloneInstances(instances)
+		// 发布缓存快照并复用同一份发布快照作为回调派发载荷（#427）：
+		// updateCache 内部一次深拷贝 + 权重归一（#243）+ addr 去重（#417），
+		// 回调拿到的只读快照与缓存视图口径一致，且与 provider 内存解耦
+		// （#149：已发布快照不再被本包改写，回调只读）。
+		dispatch := c.updateCache(serviceName, instances)
 
 		c.callbackMu.RLock()
 		// #165：扇出列表是 copy-on-write（追加/回滚都发布全新切片，见

@@ -165,9 +165,9 @@ func (c *ServiceClient) resolveInstances(
 			// 发布（内部一次深拷贝，与 provider 内存解耦）并返回同一只读快照
 			return c.updateCache(serviceName, rawInstances), nil
 		}
-		// 全量视图：出口一次拷贝与 provider 内存解耦，singleflight 等待方
-		// 共享同一只读快照
-		return registry.CloneInstances(rawInstances), nil
+		// 全量视图：与缓存发布点共用发布快照口径（深拷贝 + 权重归一 +
+		// addr 去重，#427），singleflight 等待方共享同一只读快照
+		return publishSnapshot(rawInstances), nil
 	})
 	if err != nil {
 		// 注册中心路径失败，降级使用缓存——即使已过期（stale）也比直接报错好，
@@ -299,6 +299,20 @@ func dedupeInstancesByAddr(instances []registry.Instance) []registry.Instance {
 	return out
 }
 
+// publishSnapshot 生成一份可发布的实例只读快照：先深拷贝（与 provider /
+// 调用方内存解耦，#149），再在私有副本上做权重归一（#243）与同 addr 去重
+// （#417）。
+//
+// 单源到全部实例出口（#427）：updateCache 的缓存发布、订阅回调分发载荷
+// （newDispatch）、GetAllInstances 出口共用同一口径——此前回调载荷与
+// GetAllInstances 绕过 updateCache 直接 CloneInstances 原始列表，同一份推送
+// 在缓存视图与这两个出口给出不同实例面（2 条 Weight=0 vs 1 条 Weight=10）。
+func publishSnapshot(instances []registry.Instance) []registry.Instance {
+	snap := registry.CloneInstances(instances)
+	normalizeInstanceWeights(snap)
+	return dedupeInstancesByAddr(snap)
+}
+
 // updateCache 发布新的实例缓存快照并返回它。
 //
 // 发布时一次深拷贝（与 provider 推送 / Discover 结果的私有内存解耦——
@@ -323,9 +337,7 @@ func dedupeInstancesByAddr(instances []registry.Instance) []registry.Instance {
 // 不受影响。静态实例入口 normalizeStaticInstances 不做去重（调用方显式
 // 清单原样保留）。
 func (c *ServiceClient) updateCache(serviceName string, instances []registry.Instance) []registry.Instance {
-	snap := registry.CloneInstances(instances)
-	normalizeInstanceWeights(snap)     // #243：发布点权重归一，与静态入口同口径
-	snap = dedupeInstancesByAddr(snap) // #417：同 addr 重复条目只保留首条
+	snap := publishSnapshot(instances) // #243 权重归一 + #417 addr 去重（单源 publishSnapshot）
 
 	c.cacheMu.Lock()
 	defer c.cacheMu.Unlock()
