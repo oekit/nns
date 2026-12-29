@@ -1,3 +1,9 @@
+## [v0.19.1] — 2026-12-29
+
+- 导出 ctx 入口与 awaitSlot 统一 nil 归一（#426）；回调载荷与 GetAllInstances 出口补齐权重归一/addr 去重（#427）
+
+关联问题单：nns#426、nns#427。
+
 ## [v0.19.0] — 2026-12-28
 
 - client：updateCache 按 Addr 去重重复实例（保留首条、保序、不改写入参）（#417）；registry：NewRegisterCore nil registrar 守卫补 typed-nil（#416）；README 补 registry import（#418）
