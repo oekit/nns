@@ -263,12 +263,18 @@ func normalizeInstanceWeights(instances []registry.Instance) {
 }
 
 // normalizeStaticInstances 归一化静态实例列表：拷贝入参（避免调用方后续
-// 修改污染内部静态表），并对 Weight<=0 的实例回填 registry.DefaultInstanceWeight
-// （normalizeInstanceWeights；#243 起动态发布入口 updateCache 同源同口径）。
+// 修改污染内部静态表），对 Weight<=0 的实例回填 registry.DefaultInstanceWeight
+// （normalizeInstanceWeights；#243 起动态发布入口 updateCache 同源同口径），
+// 并按 addr（IP:Port）去重、保留首次出现条目（dedupeInstancesByAddr）。
+//
+// addr 去重（#433）：静态短路（WithStaticInstances）/ 兜底（WithStaticFallback）/
+// mock 三个静态出口此前原样出站，同 addr 重复条目仍会被 httpx 等加权消费面
+// 按条目累加权重（双倍计权）——静态写入口与动态发布点 publishSnapshot 同口径，
+// 不同 addr（同 IP 异端口 / 异 IP 同端口）不受影响。
 func normalizeStaticInstances(instances []registry.Instance) []registry.Instance {
 	result := registry.CloneInstances(instances)
 	normalizeInstanceWeights(result)
-	return result
+	return dedupeInstancesByAddr(result)
 }
 
 // 实例深拷贝收编 SPI 所在仓单源 registry.CloneInstances（registry v0.11.0，
@@ -334,8 +340,8 @@ func publishSnapshot(instances []registry.Instance) []registry.Instance {
 // （同 IP:port、不同实例 id/Metadata，如 nacos 持久+临时实例并存或重注册
 // 窗口）时，若原样发布，httpx 等加权消费面按条目累加权重会让同 addr 双倍
 // 计权（流量比 1:1 漂到 1:2）；不同 addr（同 IP 异端口 / 异 IP 同端口）
-// 不受影响。静态实例入口 normalizeStaticInstances 不做去重（调用方显式
-// 清单原样保留）。
+// 不受影响。静态实例入口 normalizeStaticInstances 同口径去重（#433：静态
+// 短路 / 兜底 / mock 出口与动态发布点给出一致的实例面）。
 func (c *ServiceClient) updateCache(serviceName string, instances []registry.Instance) []registry.Instance {
 	snap := publishSnapshot(instances) // #243 权重归一 + #417 addr 去重（单源 publishSnapshot）
 

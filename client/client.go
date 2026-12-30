@@ -174,6 +174,10 @@ func WithMockMode(enabled bool) ClientOption {
 //
 // 权重与注册侧同口径：Weight<=0（漏配或显式 0）回填默认权重 10，
 // 显式正权重原样保留——见 normalizeStaticInstances。
+//
+// 同 addr（IP:Port）的重复条目按首次出现保留一条、保序（#433：与动态发布点
+// publishSnapshot 同口径，见 normalizeStaticInstances）——httpx 等加权消费面
+// 不会对同 addr 双倍计权。
 func WithStaticInstances(serviceName string, instances []registry.Instance) ClientOption {
 	return func(c *ServiceClient) {
 		// 与运行期写入口共用锁内实现（#143）：归一化 + 清兜底标记 +
