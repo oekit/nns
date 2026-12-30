@@ -389,8 +389,8 @@ const (
 )
 
 // setStaticLocked 是全部静态实例写入口（With/Add/Set × 短路/兜底 × 追加/覆盖，
-// 共 6 处，#143）的锁内公共实现：归一化（normalizeStaticInstances，拷贝入参
-// 并回填默认权重）、写表、维护 fallbackOnly 语义标记。
+// 共 6 处，#143）的锁内公共实现：归一化（normalizeStaticInstances，拷贝入参、
+// 回填默认权重、按 addr 去重）、写表、维护 fallbackOnly 语义标记。
 //
 // 调用方必须已持有 c.mu（写锁）。appendMode=true 在原条目后追加，false 覆盖。
 // 追加与覆盖都**发布全新切片**（不原地改写既有 backing array）——读路径
@@ -407,6 +407,10 @@ func (c *ServiceClient) setStaticLocked(serviceName string, instances []registry
 		next = make([]registry.Instance, 0, len(prev)+len(normalized))
 		next = append(next, prev...)
 		next = append(next, normalized...)
+		// 追加跨已有表按 addr 去重（#433）：首次出现（已有条目优先）保留，
+		// 新追加的同 addr 条目不再续在表尾；dedupe 返回新切片，不原地改写
+		// prev 这份已发布快照（#149）。
+		next = dedupeInstancesByAddr(next)
 	} else {
 		next = normalized
 	}
@@ -449,6 +453,10 @@ func (c *ServiceClient) warnStaticShortCircuitFlipLocked(serviceName string, was
 // 兜底语义的服务追加实例仍是兜底。
 //
 // 权重与注册侧同口径：Weight<=0 回填默认权重 10（见 normalizeStaticInstances）。
+//
+// 同 addr（IP:Port）的重复条目按首次出现保留一条、保序（#433：与动态发布点
+// publishSnapshot 同口径，见 normalizeStaticInstances）——httpx 等加权消费面
+// 不会对同 addr 双倍计权。
 func (c *ServiceClient) AddStaticInstance(serviceName string, instances ...registry.Instance) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -467,6 +475,10 @@ func (c *ServiceClient) AddStaticInstance(serviceName string, instances ...regis
 // 不被改写）。
 //
 // 权重与注册侧同口径：Weight<=0 回填默认权重 10（见 normalizeStaticInstances）。
+//
+// 同 addr（IP:Port）的重复条目按首次出现保留一条、保序（#433：与动态发布点
+// publishSnapshot 同口径，见 normalizeStaticInstances）——httpx 等加权消费面
+// 不会对同 addr 双倍计权。
 func (c *ServiceClient) SetStaticInstances(serviceName string, instances []registry.Instance) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -485,6 +497,10 @@ func (c *ServiceClient) SetStaticInstances(serviceName string, instances []regis
 // 注册中心发现（#128）。
 //
 // 权重与注册侧同口径：Weight<=0 回填默认权重 10（见 normalizeStaticInstances）。
+//
+// 同 addr（IP:Port）的重复条目按首次出现保留一条、保序（#433：与动态发布点
+// publishSnapshot 同口径，见 normalizeStaticInstances）——httpx 等加权消费面
+// 不会对同 addr 双倍计权。
 func (c *ServiceClient) AddStaticFallback(serviceName string, instances ...registry.Instance) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -499,6 +515,10 @@ func (c *ServiceClient) AddStaticFallback(serviceName string, instances ...regis
 //
 // 与 SetStaticInstances 的区别只在参与时机：本入口把该服务标记为兜底语义，
 // **不改变发现路径**（#128）。权重口径与 AddStaticFallback 一致。
+//
+// 同 addr（IP:Port）的重复条目按首次出现保留一条、保序（#433：与动态发布点
+// publishSnapshot 同口径，见 normalizeStaticInstances）——httpx 等加权消费面
+// 不会对同 addr 双倍计权。
 func (c *ServiceClient) SetStaticFallback(serviceName string, instances []registry.Instance) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
