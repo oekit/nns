@@ -1,3 +1,7 @@
+## [nacos/v0.3.1] — 2027-01-01
+
+- 父模块地板随 nns v0.19.3 同 train 升版（v0.14.2 → v0.19.3）；矩阵依赖地板对齐（concurrency v0.55.8、core v0.25.6、logx v0.20.2、pkg v0.94.4、registry v0.12.4、registry/nacos v0.4.3、registry/nacosimpl v0.3.9）；无 API 变更
+
 ## [v0.19.3] — 2027-01-01
 
 - 矩阵依赖地板对齐：concurrency v0.55.7 → v0.55.8、core v0.25.5 → v0.25.6、logx v0.20.1 → v0.20.2、pkg v0.94.3 → v0.94.4、registry v0.12.3 → v0.12.4；无 API 变更
