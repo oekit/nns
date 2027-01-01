@@ -5,7 +5,7 @@
 // # 治理背景（nns registry 下沉）
 //
 // hertz 仓（github.com/oekit/hertz/nns/registry.go）与 kitex 仓
-// （github.com/oekit/kitex/nns/kitex/registry.go）各持有一套近重复的 nns
+// （github.com/oekit/kitex/nns/registry.go）各持有一套近重复的 nns
 // 注册表胶水：8 个同名函数中 WithDefaultWeight / WithDefaultServiceName /
 // WithRegisterTimeout / WithDeregisterTimeout / resolveServiceName 逐字相同，
 // NewRegistry / Register / Deregister 因框架类型（Hertz [hregistry.Info] 与
@@ -15,7 +15,7 @@
 //
 // v0.14.0 下探一层（治理审计 Lane-3 中#4，nns#296 的续篇）：#296 首发时
 // 构造签名硬绑 *nnsclient.ServiceClient，把 ereg.Registrar 直连形态
-// （hertz/registry 与 kitex/registry/kitex 两仓 ~140 行逐字孪生）排除在
+// （hertz/registry 与 kitex/registry 两仓 ~140 行逐字孪生）排除在
 // 单源外。本版构造入参放宽为 [ereg.Registrar] 接口 + 可选钩子
 // （[NewRegisterCore] 直连形态 / [NewServiceClientCore] 适配缝），四个直连
 // 薄壳自此共享同一选项类型（RegisterOption）与执行骨架。
@@ -57,7 +57,7 @@
 //
 // # 用法（框架薄壳视角）
 //
-// 直连形态（hertz/registry、kitex/registry/kitex）：
+// 直连形态（hertz/registry、kitex/registry）：
 //
 //	type Registry struct{ core *nnsregistry.RegisterCore }
 //
