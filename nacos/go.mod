@@ -15,8 +15,8 @@ go 1.26.0
 require (
 	github.com/oekit/logx v0.20.2
 	github.com/oekit/nns v0.19.2
-	github.com/oekit/registry/nacos v0.4.2
-	github.com/oekit/registry/nacosimpl v0.3.8
+	github.com/oekit/registry/nacos v0.4.3
+	github.com/oekit/registry/nacosimpl v0.3.9
 )
 
 require (
