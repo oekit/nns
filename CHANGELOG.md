@@ -1,3 +1,7 @@
+## [nacos/v0.3.2] — 2027-01-02
+
+- nacosimpl 并回 registry/nacos 子包——nns/nacos 的 nacosimpl import 迁到 github.com/oekit/registry/nacos/nacosimpl，registry/nacos 升 v0.5.0，不再直接依赖旧模块 registry/nacosimpl（#456）
+
 ## [nacos/v0.3.1] — 2027-01-01
 
 - 父模块地板随 nns v0.19.3 同 train 升版（v0.14.2 → v0.19.3）；矩阵依赖地板对齐（concurrency v0.55.8、core v0.25.6、logx v0.20.2、pkg v0.94.4、registry v0.12.4、registry/nacos v0.4.3、registry/nacosimpl v0.3.9）；无 API 变更
