@@ -10,7 +10,7 @@
 ```bash
 go get github.com/oekit/nns@v0.19.3
 # Nacos 默认装配构造（嵌套模块，v0.12.0 起自根包迁入）：
-go get github.com/oekit/nns/nacos@v0.3.1
+go get github.com/oekit/nns/nacos@v0.3.2
 ```
 
 ## 这个仓库做什么
