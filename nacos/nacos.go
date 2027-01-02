@@ -31,7 +31,7 @@ import (
 	nns "github.com/oekit/nns"
 	"github.com/oekit/nns/client"
 	nacospkg "github.com/oekit/registry/nacos"
-	nacosimpl "github.com/oekit/registry/nacosimpl"
+	nacosimpl "github.com/oekit/registry/nacos/nacosimpl"
 )
 
 var nacosLog = logx.Delegating("nns")
